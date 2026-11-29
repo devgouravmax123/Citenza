@@ -18,6 +18,7 @@ from sqlalchemy import func, text
 from pathlib import Path
 
 from app.services.erasure import reserve_upload, finish_upload, upload_digest, upload_key
+from app.services.ingestion_dispatch import has_due_ingestion, notify_ingestion
 from app.core.request_work import bounded_request
 from app.core.config import get_settings
 from app.api.deps import get_db_session, get_current_user
@@ -495,6 +496,7 @@ def upload_collection_document(
             detail="Document upload registration conflict.",
         )
 
+    notify_ingestion()
     logger.info(f"Uploaded and queued job {job.id} for doc={doc.id} col={col.id} ws={col.workspace_id}")
     return CollectionIngestionJobResponse(
         job_id=job.id,
@@ -554,6 +556,8 @@ def list_collection_ingestion_jobs(
     except Exception:
         published_ids = set()
 
+    if has_due_ingestion(jobs):
+        notify_ingestion()
     status_items = [_to_job_status_response(j, published_ids) for j in jobs]
     return CollectionIngestionJobListResponse(jobs=status_items, total=len(status_items))
 

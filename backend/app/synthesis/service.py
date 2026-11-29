@@ -17,6 +17,7 @@ from app.schemas.synthesis import (
     SynthesisOutput,
     SynthesisStatus,
     SynthesisEvidenceItem,
+    ClaimCitation,
     UnresolvedSubquestion,
 )
 from app.schemas.safety_gate import ValidatedExcerptItem, AnswerDisposition
@@ -362,6 +363,30 @@ class SynthesisService:
             )
 
         return validated_output
+
+
+class ExtractiveOverviewProvider:
+    """Summarize introductory evidence using complete, cited sentences."""
+
+    def synthesize(self, payload: SynthesisInput) -> SynthesisOutput:
+        claims = []
+        seen = set()
+        for item in payload.evidence_items:
+            for sentence in evidence_sentences(item.text):
+                if 8 <= len(sentence.split()) and len(sentence) <= 480 and sentence not in seen:
+                    claims.append(ClaimCitation(claim_text=sentence, supporting_chunk_ids=[item.chunk_id]))
+                    seen.add(sentence)
+                    break
+        if not claims:
+            return SynthesisOutput(
+                status=SynthesisStatus.ABSTAINED,
+                answer="The indexed excerpts contain no complete sentences for an overview.",
+            )
+        return SynthesisOutput(
+            status=SynthesisStatus.FULLY_ANSWERED,
+            answer=" ".join(claim.claim_text for claim in claims),
+            claims=claims,
+        )
 
 
 # Singleton getter for FastAPI dependency injection

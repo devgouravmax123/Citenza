@@ -77,6 +77,12 @@ def test_private_download_and_citation_after_empty_index_restart(tmp_path, monke
             upload = client.post(f"{collection_url}/upload", headers=auth, files={"file": ("fixture.pdf", pdf)})
             assert upload.status_code == 202
             queued = upload.json()
+            overview_payload = {"collection_id": cid, "query": "What is this report about?"}
+            indexing = client.post("/api/v1/query", json=overview_payload, headers=auth)
+            assert indexing.status_code == 409
+            assert "Restart Fixture" in indexing.json()["detail"]
+            assert "queued for indexing" in indexing.json()["detail"]
+            assert cid not in indexing.json()["detail"]
 
             orchestrator = IngestionOrchestrator(worker, embedder=MockEmbedder(), storage_adapter=storage,
                                                  indexes_dir=tmp_path / "worker", processed_dir=tmp_path / "processed")
@@ -135,6 +141,12 @@ def test_private_download_and_citation_after_empty_index_restart(tmp_path, monke
             answer = client.post("/api/v1/query", json=payload, headers=auth)
             assert answer.status_code == 200
             assert any(item["document_id"] == queued["document_id"] for item in answer.json()["verified_excerpts"])
+            overview = client.post("/api/v1/query", json=overview_payload, headers=auth)
+            assert overview.status_code == 200
+            details = overview.json()
+            assert any(item["document_id"] == queued["document_id"] for item in details["verified_excerpts"])
+            assert "ninety days" in details["answer_text"]
+            assert details["claim_citations"][0]["supporting_chunk_ids"]
 
             snapshot = restarted.durable_store.get_remote_active_pointer(cid)
             prefix = f"indexes/{cid}/snapshots/{snapshot.snapshot_id}"

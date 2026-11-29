@@ -8,6 +8,7 @@ import { Icon } from './Icon';
 
 interface QueryHistoryViewProps {
   workspaceId?: string | null;
+  collections?: { collection_id: string; name: string }[];
   onReplayQuery: (queryText: string, collectionId: string) => void;
   onOpenAuthModal?: (mode: 'login' | 'signup') => void;
 }
@@ -16,6 +17,7 @@ type HistoryItem = QueryHistoryItem & { guestAnswer?: string | null };
 
 export function QueryHistoryView({
   workspaceId,
+  collections = [],
   onReplayQuery,
   onOpenAuthModal,
 }: QueryHistoryViewProps) {
@@ -57,7 +59,7 @@ export function QueryHistoryView({
           verified_excerpts_count: item.citations_count,
           technical_validation_passed: true,
           created_at: item.created_at,
-          answer_preview: item.answer_text ? item.answer_text.slice(0, 120) : null,
+          answer_preview: item.answer_text,
           guestAnswer: item.answer_text,
           citation_count: item.citations_count,
         }));
@@ -125,13 +127,17 @@ export function QueryHistoryView({
     }
   };
 
+  const collectionName = (id: string) => collections.find(collection => collection.collection_id === id)?.name
+    || workspaceCollections.find(collection => collection.id === id)?.name || 'Collection';
+
+  const historyText = (text: string, id: string) => text.replaceAll(` (${id})`, '').replaceAll(`'${id}'`, `'${collectionName(id)}'`);
+
   const filteredItems = historyItems.filter((item) => {
     if (!searchFilter.trim()) return true;
     const q = searchFilter.toLowerCase();
     return (
       item.query_text.toLowerCase().includes(q) ||
-      workspaceCollections.some(collection => collection.id === item.collection_id && collection.name.toLowerCase().includes(q)) ||
-      item.collection_id.toLowerCase().includes(q) ||
+      collectionName(item.collection_id).toLowerCase().includes(q) ||
       item.disposition.toLowerCase().includes(q)
     );
   });
@@ -269,7 +275,7 @@ export function QueryHistoryView({
                       <div className="flex items-start justify-between gap-3 mb-1.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="px-2 py-0.5 rounded text-[10px] font-mono text-cyan-400 bg-cyan-950/80 border border-cyan-800/60">
-                            {item.collection_id}
+                            {collectionName(item.collection_id)}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border ${
@@ -297,7 +303,7 @@ export function QueryHistoryView({
 
                       {item.answer_preview && (
                         <p className="text-xs text-slate-400 mt-2 line-clamp-2 leading-relaxed">
-                          {item.answer_preview}
+                          {historyText(item.answer_preview, item.collection_id).slice(0, 120)}
                         </p>
                       )}
                     </div>
@@ -367,7 +373,7 @@ export function QueryHistoryView({
                 <div className="grid grid-cols-2 gap-3 text-slate-300">
                   <div className="bg-slate-950/50 p-2.5 rounded-lg border border-slate-800/80">
                     <span className="text-[10px] text-slate-500 uppercase block">Collection</span>
-                    <span className="font-semibold">{workspaceCollections.find(collection => collection.id === selectedDetail.collection_id)?.name || selectedDetail.collection_id}</span>
+                    <span className="font-semibold">{collectionName(selectedDetail.collection_id)}</span>
                   </div>
                   <div className="bg-slate-950/50 p-2.5 rounded-lg border border-slate-800/80">
                     <span className="text-[10px] text-slate-500 uppercase block">Disposition</span>
@@ -378,7 +384,7 @@ export function QueryHistoryView({
                 </div>
 
                 {(selectedDetail.answer_text || selectedDetail.summary_narrative) && <section className="history-answer">
-                  <h4>Saved answer</h4><ResearchText text={selectedDetail.answer_text || selectedDetail.summary_narrative || ''} />
+                  <h4>Saved answer</h4><ResearchText text={historyText(selectedDetail.answer_text || selectedDetail.summary_narrative || '', selectedDetail.collection_id)} />
                 </section>}
                 {selectedDetail.claim_citations.length > 0 && <section className="history-answer">
                   <h4>Saved claim citations</h4>

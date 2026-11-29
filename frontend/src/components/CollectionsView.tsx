@@ -86,7 +86,6 @@ export function CollectionsView({
   const [isGuestColsLoading, setIsGuestColsLoading] = useState(false);
 
   // Create Collection Form State
-  const [newColId, setNewColId] = useState('');
   const [newColName, setNewColName] = useState('');
   const [newColDesc, setNewColDesc] = useState('');
   const [newColPolicy, setNewColPolicy] = useState<'general_static'>('general_static');
@@ -102,6 +101,7 @@ export function CollectionsView({
   const [documentFilter, setDocumentFilter] = useState('');
 
   // Documents & Jobs State
+  const [progressRefresh, setProgressRefresh] = useState(0);
   const [jobs, setJobs] = useState<CollectionIngestionJob[]>([]);
   const [isJobsLoading, setIsJobsLoading] = useState(false);
   const [jobsError, setJobsError] = useState<string | null>(null);
@@ -220,109 +220,80 @@ export function CollectionsView({
     }
   }, [currentCollections, selectedColId]);
 
-  // Load jobs and documents whenever selected collection changes
+  const workspaceId = activeWorkspace?.id;
   useEffect(() => {
-    let ignore = false;
-
-    // A. Guest Mode Jobs & Docs
-    if (isGuest && guestToken) {
-      setIsJobsLoading(true);
-      setIsDocsLoading(true);
-      setJobsError(null);
-      setDocsError(null);
-
-      Promise.all([
-        fetchGuestJobs(guestToken).then((res: GuestJob[]) => {
-          if (!ignore) {
-            setJobs(
-              res.map((j) => ({
-                job_id: j.id,
-                id: j.id,
-                workspace_id: 'guest',
-                collection_id: j.collection_id,
-                document_id: j.document_id,
-                status: j.status,
-                stage: j.stage,
-                retry_count: 0,
-                error_message: j.error_message || null,
-                created_at: j.created_at,
-              }))
-            );
-          }
-        }).catch((err) => {
-          if (!ignore) setJobsError(err instanceof Error ? err.message : 'Failed to load guest jobs.');
-        }),
-        fetchGuestDocuments(guestToken).then((res: GuestDocument[]) => {
-          if (!ignore) {
-            setDocuments(
-              res.map((d) => ({
-                document_id: d.id,
-                id: d.id,
-                workspace_id: 'guest',
-                collection_id: d.collection_id,
-                title: d.title,
-                source_uri: d.source_uri || '',
-                file_size_bytes: d.file_size_bytes || 0,
-                created_at: d.created_at,
-                is_published: d.is_published,
-              }))
-            );
-          }
-        }).catch((err) => {
-          if (!ignore) setDocsError(err instanceof Error ? err.message : 'Failed to load guest documents.');
-        }),
-      ]).finally(() => {
-        if (!ignore) {
-          setIsJobsLoading(false);
-          setIsDocsLoading(false);
-        }
-      });
-
-      return () => {
-        ignore = true;
-      };
-    }
-
-    // B. Registered User Jobs & Docs
-    if (!token || !activeWorkspace || !selectedColId) {
+    if (!selectedColId || (isGuest ? !guestToken : !token || !workspaceId)) {
       setJobs([]);
       setDocuments([]);
       return;
     }
 
-    setIsJobsLoading(true);
-    setJobsError(null);
-    setIsDocsLoading(true);
-    setDocsError(null);
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number | undefined;
+    let hasPending = true;
+    let publicationChecks = 0;
 
-    Promise.all([
-      fetchCollectionIngestionJobs(activeWorkspace.id, selectedColId, token)
-        .then((res) => {
-          if (!ignore) setJobs(res);
-        })
-        .catch((err) => {
-          if (!ignore) setJobsError(err instanceof Error ? err.message : 'Failed to load ingestion jobs.');
-        })
-        .finally(() => {
-          if (!ignore) setIsJobsLoading(false);
-        }),
+    async function loadProgress(initial: boolean) {
+      if (initial) {
+        setIsJobsLoading(true);
+        setIsDocsLoading(true);
+      }
+      try {
+        let nextJobs: CollectionIngestionJob[];
+        let nextDocs: CollectionDocument[];
+        if (isGuest && guestToken) {
+          const [guestJobs, guestDocs] = await Promise.all([
+            fetchGuestJobs(guestToken, signal),
+            fetchGuestDocuments(guestToken, signal),
+          ]);
+          nextJobs = guestJobs.map((job: GuestJob) => ({
+            ...job, job_id: job.id, workspace_id: 'guest', retry_count: job.retry_count ?? 0,
+            error_message: job.error_message || null,
+          }));
+          nextDocs = guestDocs.map((doc: GuestDocument) => ({
+            ...doc, document_id: doc.id, workspace_id: 'guest',
+            source_uri: doc.source_uri || '', file_size_bytes: doc.file_size_bytes || 0,
+          }));
+        } else if (workspaceId && token) {
+          [nextJobs, nextDocs] = await Promise.all([
+            fetchCollectionIngestionJobs(workspaceId, selectedColId, token, signal),
+            fetchCollectionDocuments(workspaceId, selectedColId, token, signal),
+          ]);
+        } else {
+          return;
+        }
+        if (signal.aborted) return;
+        setJobs(nextJobs);
+        setDocuments(nextDocs);
+        setJobsError(null);
+        setDocsError(null);
+        const scopedJobs = nextJobs.filter(job => job.collection_id === selectedColId);
+        const publicationPending = nextDocs.some(doc => doc.collection_id === selectedColId && !doc.is_published &&
+          scopedJobs.some(job => job.document_id === (doc.document_id || doc.id) && job.status === 'completed'));
+        if (publicationPending) publicationChecks += 1;
+        hasPending = scopedJobs.some(job => job.status === 'queued' || job.status === 'processing') ||
+          (publicationPending && publicationChecks < 4);
+      } catch (error) {
+        if (!signal.aborted) setJobsError(error instanceof Error ? error.message : 'Could not check indexing progress.');
+      } finally {
+        if (!signal.aborted) {
+          setIsJobsLoading(false);
+          setIsDocsLoading(false);
+          if (hasPending) {
+            const interval = document.visibilityState === 'hidden' ? 28_000 : 8_000;
+            timer = window.setTimeout(() => void loadProgress(false), interval);
+          }
+        }
+      }
+    }
 
-      fetchCollectionDocuments(activeWorkspace.id, selectedColId, token)
-        .then((res) => {
-          if (!ignore) setDocuments(res);
-        })
-        .catch((err) => {
-          if (!ignore) setDocsError(err instanceof Error ? err.message : 'Failed to load documents catalog.');
-        })
-        .finally(() => {
-          if (!ignore) setIsDocsLoading(false);
-        }),
-    ]);
-
+    void loadProgress(true);
     return () => {
-      ignore = true;
+      controller.abort();
+      window.clearTimeout(timer);
     };
-  }, [token, activeWorkspace, selectedColId, isGuest, guestToken]);
+  }, [token, workspaceId, selectedColId, isGuest, guestToken, progressRefresh]);
 
   // Handler: Preset selection for rapid collection creation
   const handleSelectPreset = (preset: {
@@ -331,7 +302,6 @@ export function CollectionsView({
     desc: string;
     policy: 'general_static';
   }) => {
-    setNewColId(preset.id.replaceAll('-', '_'));
     setNewColName(preset.name);
     setNewColDesc(preset.desc);
     setNewColPolicy(preset.policy);
@@ -374,7 +344,6 @@ export function CollectionsView({
         refreshGuestStatus();
       } else {
         const collection = await createNewCollection({
-          id: newColId,
           name: newColName.trim(),
           description: newColDesc.trim() || undefined,
           policy_name: newColPolicy,
@@ -383,7 +352,6 @@ export function CollectionsView({
         setSelectedColId(collection.id);
       }
 
-      setNewColId('');
       setNewColName('');
       setNewColDesc('');
     } catch (err) {
@@ -456,40 +424,8 @@ export function CollectionsView({
       if (isGuest && guestToken) {
         const res = await uploadGuestDocument(selectedColId, uploadFile, uploadTitle.trim(), guestToken);
         setUploadSuccess(res.message.startsWith('Identical document') ? 'This PDF is already in the collection.'
-          : 'Upload received. Indexing is queued for the scheduled worker.');
+          : 'Upload received. Indexing is queued. Progress updates automatically.');
         refreshGuestStatus();
-        // Refresh guest docs & jobs
-        const [jobsRes, docsRes] = await Promise.all([
-          fetchGuestJobs(guestToken),
-          fetchGuestDocuments(guestToken),
-        ]);
-        setJobs(
-          jobsRes.map((j) => ({
-            job_id: j.id,
-            id: j.id,
-            workspace_id: 'guest',
-            collection_id: j.collection_id,
-            document_id: j.document_id,
-            status: j.status,
-            stage: j.stage,
-            retry_count: 0,
-            error_message: j.error_message || null,
-            created_at: j.created_at,
-          }))
-        );
-        setDocuments(
-          docsRes.map((d) => ({
-            document_id: d.id,
-            id: d.id,
-            workspace_id: 'guest',
-            collection_id: d.collection_id,
-            title: d.title,
-            source_uri: d.source_uri || '',
-            file_size_bytes: d.file_size_bytes || 0,
-            created_at: d.created_at,
-            is_published: d.is_published,
-          }))
-        );
       } else if (activeWorkspace && token) {
         const res = await uploadCollectionDocument(
           activeWorkspace.id,
@@ -501,15 +437,10 @@ export function CollectionsView({
         );
 
         setUploadSuccess(res.is_duplicate_registration || res.status === 'duplicate' ? 'This PDF is already in the collection.'
-          : 'Upload received. Indexing is queued for the scheduled worker.');
+          : 'Upload received. Indexing is queued. Progress updates automatically.');
 
-        const [jobsRes, docsRes] = await Promise.all([
-          fetchCollectionIngestionJobs(activeWorkspace.id, selectedColId, token),
-          fetchCollectionDocuments(activeWorkspace.id, selectedColId, token),
-        ]);
-        setJobs(jobsRes);
-        setDocuments(docsRes);
       }
+      setProgressRefresh(version => version + 1);
 
       setUploadFile(null);
       setUploadTitle('');
@@ -555,69 +486,7 @@ export function CollectionsView({
     }
   };
 
-  // Handler: Manual Refresh
-  const handleRefresh = async () => {
-    if (isGuest && guestToken) {
-      setIsJobsLoading(true);
-      setIsDocsLoading(true);
-      try {
-        const [jobsRes, docsRes] = await Promise.all([
-          fetchGuestJobs(guestToken),
-          fetchGuestDocuments(guestToken),
-        ]);
-        setJobs(
-          jobsRes.map((j) => ({
-            job_id: j.id,
-            id: j.id,
-            workspace_id: 'guest',
-            collection_id: j.collection_id,
-            document_id: j.document_id,
-            status: j.status,
-            stage: j.stage,
-            retry_count: 0,
-            error_message: j.error_message || null,
-            created_at: j.created_at,
-          }))
-        );
-        setDocuments(
-          docsRes.map((d) => ({
-            document_id: d.id,
-            id: d.id,
-            workspace_id: 'guest',
-            collection_id: d.collection_id,
-            title: d.title,
-            source_uri: d.source_uri || '',
-            file_size_bytes: d.file_size_bytes || 0,
-            created_at: d.created_at,
-            is_published: d.is_published,
-          }))
-        );
-      } catch (err) {
-        console.error('Guest refresh failed:', err);
-      } finally {
-        setIsJobsLoading(false);
-        setIsDocsLoading(false);
-      }
-      return;
-    }
-
-    if (!activeWorkspace || !selectedColId || !token) return;
-    setIsJobsLoading(true);
-    setIsDocsLoading(true);
-    try {
-      const [jobsRes, docsRes] = await Promise.all([
-        fetchCollectionIngestionJobs(activeWorkspace.id, selectedColId, token),
-        fetchCollectionDocuments(activeWorkspace.id, selectedColId, token),
-      ]);
-      setJobs(jobsRes);
-      setDocuments(docsRes);
-    } catch (err) {
-      console.error('Refresh failed:', err);
-    } finally {
-      setIsJobsLoading(false);
-      setIsDocsLoading(false);
-    }
-  };
+  const handleRefresh = () => setProgressRefresh(version => version + 1);
 
   // Handler: Execute Document Deletion (Phase 1)
   const [cleanup, setCleanup] = useState<{ cid: string; did?: string } | null>(null);
@@ -769,7 +638,7 @@ export function CollectionsView({
           <span>Publishing schedule</span>
         </div>
         <p className="leading-relaxed text-slate-300">
-          New PDFs are queued for background indexing. The scheduled worker normally runs every four hours. Busy queues and retries can take longer.
+          Uploads queue for background indexing. Progress updates automatically while this page is open.
         </p>
         <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800/80 flex items-start gap-2 text-[11px] text-amber-300/90">
           <span className="shrink-0 mt-0.5">⚠️</span>
@@ -874,9 +743,6 @@ export function CollectionsView({
                             <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0" />
                           )}
                         </div>
-                        <span className="text-[11px] font-mono text-slate-400 block truncate">
-                          {col.id}
-                        </span>
                       </button>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {canManage && !isGuest && (
@@ -986,25 +852,6 @@ export function CollectionsView({
             )}
 
             <form onSubmit={handleCreateCollection} className="space-y-3">
-              {!isGuest && (
-                <div>
-                  <label htmlFor="new-collection-id" className="block text-xs font-medium text-slate-300 mb-1">
-                    Collection identifier *
-                  </label>
-                  <input
-                    id="new-collection-id"
-                    type="text"
-                    required
-                    pattern="[a-z0-9_]{2,100}"
-                    maxLength={100}
-                    value={newColId}
-                    onChange={(e) => setNewColId(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
-                    placeholder="e.g. quarterly_filings_2025"
-                    className="w-full px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white font-mono focus:border-cyan-500 focus:outline-none"
-                  />
-                </div>
-              )}
-
               <div>
                 <label htmlFor="new-collection-name" className="block text-xs font-medium text-slate-300 mb-1">
                   Display Name *
@@ -1185,7 +1032,7 @@ export function CollectionsView({
                   </div>
                   <div>
                     <label htmlFor="upload-reference" className="block text-xs font-medium text-slate-300 mb-1">
-                      Document Reference / ID
+                      Document Reference
                     </label>
                     <input id="upload-reference"
                       type="text"
@@ -1202,7 +1049,7 @@ export function CollectionsView({
                   disabled={isUploading || !uploadFile || !selectedColId}
                   className="w-full py-2.5 bg-gradient-to-r from-teal-500 to-cyan-600 hover:from-teal-400 hover:to-cyan-500 disabled:opacity-50 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-teal-500/20 cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <span>{isUploading ? 'Uploading Document...' : 'Upload PDF to Queue'}</span>
+                  <span>{isUploading ? 'Uploading PDF...' : 'Upload PDF'}</span>
                 </button>
               </form>
             </div>
@@ -1252,19 +1099,13 @@ export function CollectionsView({
                       className="p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-slate-300 truncate font-medium">
-                            {(job.job_id || job.id || 'job').slice(0, 8)}...
-                          </span>
-                          <span className="text-[11px] text-slate-500 font-mono">
-                            Doc: {job.document_id.slice(0, 8)}...
-                          </span>
-                        </div>
+                        <p className="text-slate-200 truncate font-medium">
+                          {collectionDocuments.find(doc => (doc.document_id || doc.id) === job.document_id)?.title || 'Uploaded document'}
+                        </p>
                         <div className="text-[11px] text-slate-400 mt-0.5">
-                          Stage: <span className="font-mono text-slate-300">{job.stage}</span>
-                          {job.error_message && (
+                          {job.status === 'failed' && (
                             <span className="text-rose-400 block text-[10px] mt-0.5">
-                              Error: {job.error_message}
+                              Indexing failed. Check that the PDF opens and contains selectable text.
                             </span>
                           )}
                         </div>
@@ -1274,7 +1115,7 @@ export function CollectionsView({
                           statusColors[job.status] || 'bg-slate-800 text-slate-300 border-slate-700'
                         }`}
                       >
-                        {job.status === 'completed' ? 'Published' : job.status === 'queued' && job.retry_count > 0 ? 'Retry scheduled'
+                        {job.status === 'completed' ? 'Ready' : job.status === 'queued' && job.retry_count > 0 ? 'Retry scheduled'
                           : { queued: 'Queued', processing: 'Processing', failed: 'Failed', cancelled: 'Canceled', duplicate: 'Duplicate' }[job.status]}
                       </span>
                     </div>
@@ -1359,7 +1200,9 @@ export function CollectionsView({
                               : 'bg-amber-950/80 text-amber-300 border-amber-800/60'
                           }`}
                         >
-                          {doc.is_published ? 'Published' : 'Not published'}
+                          {doc.is_published ? 'Ready' :
+                            selectedJobs.find(job => job.document_id === docKey)?.status === 'failed' ? 'Failed' :
+                            selectedJobs.find(job => job.document_id === docKey)?.status === 'processing' ? 'Processing' : 'Queued'}
                         </span>
                         {!isGuest && (
                           <button
@@ -1418,9 +1261,6 @@ export function CollectionsView({
             <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
               <div className="text-xs font-semibold text-white truncate">
                 {documentToDelete.title}
-              </div>
-              <div className="text-[11px] font-mono text-slate-400 truncate">
-                ID: {documentToDelete.document_id || documentToDelete.id}
               </div>
             </div>
             <div className="p-3 bg-amber-950/40 border border-amber-800/60 rounded-lg text-xs text-amber-300">

@@ -16,7 +16,7 @@ export const DisclosureBanner = ({ selectedCollection }: DisclosureBannerProps) 
         </span>
       </div>
       <p className="text-slate-400">
-        This collection operates over verified documents{selectedCollection?.collection_id ? ` (${selectedCollection.collection_id})` : ''}.
+        This collection operates over verified documents.
         Excerpts are mechanically validated for verbatim textual provenance against registered document snapshots.
       </p>
       <p className="text-slate-400 text-[11px]">

@@ -63,6 +63,10 @@ class Settings(BaseModel):
     release_maintenance_token: Optional[str] = Field(
         default_factory=lambda: os.getenv("RELEASE_MAINTENANCE_TOKEN"), repr=False, exclude=True,
     )
+    ingestion_dispatch_repository: Optional[str] = Field(default_factory=lambda: os.getenv("INGESTION_DISPATCH_REPOSITORY"))
+    ingestion_dispatch_token: Optional[str] = Field(
+        default_factory=lambda: os.getenv("INGESTION_DISPATCH_TOKEN"), repr=False, exclude=True,
+    )
     # Database connection pool settings (for hosted PostgreSQL)
     db_pool_size: int = Field(default_factory=lambda: int(os.getenv("DB_POOL_SIZE", "5")))
     db_max_overflow: int = Field(default_factory=lambda: int(os.getenv("DB_MAX_OVERFLOW", "10")))

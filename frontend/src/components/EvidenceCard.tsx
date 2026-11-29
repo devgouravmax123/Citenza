@@ -84,13 +84,9 @@ export const EvidenceCard = ({ excerpt, index, isHistorical = false, onPreview }
           <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">
             #{index + 1}
           </span>
-          {excerpt.circular_number ? (
+          {excerpt.circular_number && (
             <span className="text-xs font-mono font-bold text-cyan-300 bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-800/50">
               {excerpt.circular_number}
-            </span>
-          ) : (
-            <span className="text-xs font-mono text-slate-400">
-              Doc ID: {excerpt.document_id}
             </span>
           )}
 
@@ -129,7 +125,6 @@ export const EvidenceCard = ({ excerpt, index, isHistorical = false, onPreview }
       <div className="mt-3 bg-slate-950/90 rounded-lg p-3.5 border border-slate-800/90">
         <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1 flex items-center justify-between">
           <span>Verbatim Excerpt Text (Verified Mechanical Match)</span>
-          <span className="font-mono text-[10px] text-slate-600">{excerpt.source_chunk_id}</span>
         </div>
         <p className="text-xs sm:text-sm text-slate-200 font-mono leading-relaxed whitespace-pre-wrap select-text">
           {displayedText}
@@ -167,11 +162,7 @@ export const EvidenceCard = ({ excerpt, index, isHistorical = false, onPreview }
         {excerpt.acting_document_ids && excerpt.acting_document_ids.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-slate-500 font-semibold">Acting Document(s):</span>
-            {excerpt.acting_document_ids.map((docId) => (
-              <span key={docId} className="font-mono text-[11px] bg-slate-800 text-amber-300 px-1.5 py-0.5 rounded">
-                {docId}
-              </span>
-            ))}
+            <span>{excerpt.acting_document_ids.length}</span>
           </div>
         )}
 

@@ -63,6 +63,7 @@ export interface GuestJob {
   collection_id: string;
   status: 'queued' | 'processing' | 'completed' | 'failed';
   stage: string;
+  retry_count?: number;
   created_at: string;
   error_message?: string | null;
 }

@@ -67,7 +67,7 @@ test('3. DisclosureBanner renders general_static disclosure without regulatory l
   );
 
   assert.match(html, /Documentation Disclosure — Acme Technical Handbook/);
-  assert.match(html, /general_synthetic/);
+  assert.doesNotMatch(html, /general_synthetic/);
   assert.match(html, /Excerpts are mechanically validated for verbatim textual provenance/);
   assert.doesNotMatch(html, /CIR\/2024\/113/);
   assert.doesNotMatch(html, /SEBI/);
@@ -81,7 +81,7 @@ test('4. DisclosureBanner renders clean general disclosure for all collections',
   );
 
   assert.match(html, /Documentation Disclosure — CISA Incident Response Playbooks/);
-  assert.match(html, /cisa_playbooks/);
+  assert.doesNotMatch(html, /cisa_playbooks/);
   assert.doesNotMatch(html, /SEBI CSCRF/);
   assert.doesNotMatch(html, /CIR\//);
 });

@@ -335,6 +335,7 @@ function AssistantMain() {
         {activeTab === 'history' && (
           <QueryHistoryView
             workspaceId={activeWorkspaceId}
+            collections={combinedCollections}
             onReplayQuery={handleReplayHistoryQuery}
             onOpenAuthModal={handleOpenAuthModal}
           />

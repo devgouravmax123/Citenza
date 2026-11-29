@@ -152,6 +152,50 @@ class BM25Index:
 
         return self
 
+    def overview(self, query: str, top_k: int, filters: Optional[RetrievalFilter]) -> RetrievalResponse:
+        """Return introductory passages in source order, with one per document first."""
+        eligible = sorted(
+            (
+                chunk for chunk in self.chunks
+                if chunk.document_id in self.doc_metadata
+                and _matches_filter(chunk, self.doc_metadata[chunk.document_id], filters)
+                and any(len(word) > 2 for word in chunk.text.split())
+            ),
+            key=lambda chunk: (chunk.page_start, chunk.page_end, chunk.chunk_id),
+        )
+        first = {}
+        remaining = []
+        for chunk in eligible:
+            if chunk.document_id in first:
+                remaining.append(chunk)
+            else:
+                first[chunk.document_id] = chunk
+        chosen = [*first.values(), *remaining][:top_k]
+        results = [self._result(chunk, rank, 0.0) for rank, chunk in enumerate(chosen, start=1)]
+        return RetrievalResponse(query=query, total_results=len(results), results=results)
+
+    def _result(self, chunk: ChunkRecord, rank: int, score: float) -> RetrievalResult:
+        doc = self.doc_metadata.get(chunk.document_id)
+        return RetrievalResult(
+            chunk_id=chunk.chunk_id,
+            document_id=chunk.document_id,
+            title=doc.title if doc else None,
+            circular_number=doc.circular_number if doc else None,
+            issue_date=doc.issue_date if doc else None,
+            effective_date=doc.effective_date if doc else None,
+            regulator=getattr(doc, "regulator", None) if doc else None,
+            domain=getattr(doc, "domain", None) if doc else None,
+            collection_id=getattr(doc, "collection_id", None) or chunk.collection_id,
+            sha256=doc.sha256 if doc else None,
+            page_start=chunk.page_start,
+            page_end=chunk.page_end,
+            text=chunk.text,
+            score=round(score, 6),
+            rank=rank,
+            is_ocr=chunk.is_ocr,
+            metadata=chunk.metadata,
+        )
+
     def search(
         self,
         query: str,
@@ -246,28 +290,7 @@ class BM25Index:
         results: List[RetrievalResult] = []
         for rank, (score, _, idx) in enumerate(top_scores, start=1):
             chunk = self.chunks[idx]
-            doc_meta = self.doc_metadata.get(chunk.document_id)
-
-            result_item = RetrievalResult(
-                chunk_id=chunk.chunk_id,
-                document_id=chunk.document_id,
-                title=doc_meta.title if doc_meta else None,
-                circular_number=doc_meta.circular_number if doc_meta else None,
-                issue_date=doc_meta.issue_date if doc_meta else None,
-                effective_date=doc_meta.effective_date if doc_meta else None,
-                regulator=getattr(doc_meta, "regulator", None) if doc_meta else None,
-                domain=getattr(doc_meta, "domain", None) if doc_meta else None,
-                collection_id=getattr(doc_meta, "collection_id", None) or getattr(chunk, "collection_id", None),
-                sha256=doc_meta.sha256 if doc_meta else None,
-                page_start=chunk.page_start,
-                page_end=chunk.page_end,
-                text=chunk.text,
-                score=round(score, 6),
-                rank=rank,
-                is_ocr=chunk.is_ocr,
-                metadata=chunk.metadata,
-            )
-            results.append(result_item)
+            results.append(self._result(chunk, rank, score))
 
         return RetrievalResponse(
             query=query,

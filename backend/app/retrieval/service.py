@@ -1182,6 +1182,15 @@ class RetrievalService:
         gen = self.get_active_generation(collection_id=cid)
         return gen.search_dense(query=query, top_k=top_k, filters=effective_filters)
 
+    def search_overview(
+        self, query: str, collection_id: str, top_k: int, filters: Optional[RetrievalFilter] = None,
+    ) -> RetrievalResponse:
+        cid = self._validate_collection_id(collection_id)
+        self.reload_if_stale(collection_id=cid)
+        effective_filters = self._prepare_filters_with_exclusions(cid, filters)
+        generation = self.get_active_generation(collection_id=cid)
+        return generation.bm25_index.overview(query, top_k, effective_filters)
+
     def search_hybrid(
         self,
         query: str,

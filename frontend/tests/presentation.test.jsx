@@ -252,5 +252,5 @@ test('9. EvidenceCard: preserves document metadata, page numbers, and source lin
   assert.match(html, /ACME-SEC-2024-001/);
   assert.match(html, /2024-08-20/);
   assert.match(html, /Page 13/);
-  assert.match(html, /acme_sec_p13_01/);
+  assert.doesNotMatch(html, /acme_sec_p13_01/);
 });

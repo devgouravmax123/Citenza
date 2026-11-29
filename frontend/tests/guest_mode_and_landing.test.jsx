@@ -242,8 +242,8 @@ test('4. CollectionsView: renders Free-Tier Ingestion Reality Guard and accurate
   }));
 
   assert.match(html, /Publishing schedule/);
-  assert.match(html, /queued for background indexing/);
-  assert.match(html, /worker normally runs every four hours/);
+  assert.match(html, /Uploads queue for background indexing/);
+  assert.match(html, /Progress updates automatically/);
   assert.match(html, /Search becomes available when the worker publishes the index/);
 });
 

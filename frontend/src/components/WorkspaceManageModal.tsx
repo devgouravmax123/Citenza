@@ -55,7 +55,6 @@ export function WorkspaceManageModal({
   const [addMemberError, setAddMemberError] = useState<string | null>(null);
 
   // Create Collection form state
-  const [newColId, setNewColId] = useState('');
   const [newColName, setNewColName] = useState('');
   const [newColDesc, setNewColDesc] = useState('');
   const [newColPolicy, setNewColPolicy] = useState<'general_static'>('general_static');
@@ -250,11 +249,6 @@ export function WorkspaceManageModal({
     e.preventDefault();
     setCreateColError(null);
 
-    const trimmedId = newColId.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
-    if (trimmedId.length < 2) {
-      setCreateColError('Collection identifier must be at least 2 characters.');
-      return;
-    }
     if (!newColName.trim()) {
       setCreateColError('Collection name is required.');
       return;
@@ -263,12 +257,10 @@ export function WorkspaceManageModal({
     setIsCreatingCol(true);
     try {
       await createNewCollection({
-        id: trimmedId,
         name: newColName.trim(),
         description: newColDesc.trim() || undefined,
         policy_name: newColPolicy,
       });
-      setNewColId('');
       setNewColName('');
       setNewColDesc('');
     } catch (err: unknown) {
@@ -374,7 +366,7 @@ export function WorkspaceManageModal({
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${doc.document_id}.pdf`;
+      a.download = `${doc.title}.pdf`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
@@ -534,9 +526,6 @@ export function WorkspaceManageModal({
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-slate-200 text-xs truncate">{col.name}</span>
-                          <span className="text-[10px] font-mono text-cyan-400 bg-cyan-950/80 px-1.5 py-0.5 rounded border border-cyan-900/60">
-                            {col.id}
-                          </span>
                         </div>
                         {col.description && (
                           <p className="text-[11px] text-slate-400 line-clamp-2">{col.description}</p>
@@ -563,19 +552,6 @@ export function WorkspaceManageModal({
                   )}
                   <form onSubmit={handleCreateCollection} className="flex flex-col gap-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">
-                          Collection ID (unique, lowercase) *
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. internal_playbooks"
-                          required
-                          value={newColId}
-                          onChange={(e) => setNewColId(e.target.value)}
-                          className="w-full px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-100 focus:ring-1 focus:ring-cyan-500"
-                        />
-                      </div>
                       <div>
                         <label className="text-[11px] text-slate-400 block mb-1">
                           Display Name *
@@ -806,11 +782,8 @@ export function WorkspaceManageModal({
                           <div key={job.job_id} className="p-3 flex flex-col gap-1.5 text-xs">
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2 truncate">
-                                <span className="font-mono text-[11px] text-slate-400">
-                                  {job.job_id.slice(0, 8)}...
-                                </span>
                                 <span className="font-medium text-slate-200 truncate">
-                                  Doc: {job.document_id}
+                                  {documents.find(doc => doc.document_id === job.document_id)?.title || 'Uploaded document'}
                                 </span>
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
@@ -820,9 +793,9 @@ export function WorkspaceManageModal({
                                 {renderJobStatusBadge(job.status)}
                               </div>
                             </div>
-                            {job.error_message && (
+                            {job.status === 'failed' && (
                               <div className="text-[11px] text-rose-400 bg-rose-950/40 p-2 rounded border border-rose-900/60 mt-0.5 font-mono break-all">
-                                Error: {job.error_message}
+                                Indexing failed. Check that the PDF opens and contains selectable text.
                               </div>
                             )}
                             <div className="flex items-center justify-between text-[10px] text-slate-500">
@@ -865,7 +838,6 @@ export function WorkspaceManageModal({
                             <div className="flex flex-col truncate">
                               <span className="font-semibold text-slate-200 truncate">{doc.title}</span>
                               <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5 font-mono">
-                                <span>ID: {doc.document_id}</span>
                                 {doc.circular_number && <span>• Ref: {doc.circular_number}</span>}
                               </div>
                             </div>
@@ -873,11 +845,12 @@ export function WorkspaceManageModal({
                             <div className="flex items-center gap-2 shrink-0">
                               {doc.is_published ? (
                                 <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800/80">
-                                  Published
+                                  Ready
                                 </span>
                               ) : (
                                 <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
-                                  Unpublished
+                                  {jobs.find(job => job.document_id === doc.document_id)?.status === 'failed' ? 'Failed' :
+                                    jobs.find(job => job.document_id === doc.document_id)?.status === 'processing' ? 'Processing' : 'Queued'}
                                 </span>
                               )}
 

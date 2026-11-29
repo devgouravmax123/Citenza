@@ -3,6 +3,7 @@ Query API router implementing POST /api/v1/query.
 """
 from typing import Optional, Set, List, Dict, Any
 import logging
+import re
 from threading import Lock
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import ValidationError
@@ -20,7 +21,7 @@ from app.retrieval.snapshot_store import SnapshotIntegrityError
 from app.persistence.postgres import get_api_repository_factory
 from app.grounding.safety_gate import AnswerSafetyGate
 from app.grounding.validator import CitationValidator
-from app.synthesis.service import SynthesisService, get_synthesis_service
+from app.synthesis.service import ExtractiveOverviewProvider, SynthesisService, get_synthesis_service
 from app.core.rate_limiter import get_query_rate_limiter
 
 from app.grounding.classifier import QueryIntent, classify_query_intent
@@ -41,8 +42,31 @@ from app.api.deps import get_db_session_optional, get_current_user_optional, get
 from app.models.auth import UserModel, WorkspaceMembershipModel
 from app.models.collection import CollectionModel
 from app.models.query_history import QueryHistoryModel
+from app.persistence.models import IngestionJobModel
 from sqlalchemy.orm import Session
 from sqlalchemy import func
+
+_OVERVIEW_QUERY = re.compile(
+    r"(?:what (?:is|are) (?:this |these |the )?(?:report|document|pdf|file|documents|reports) about"
+    r"|summari[sz]e (?:this |these |the )?(?:report|document|pdf|file|documents|reports|collection)"
+    r"|(?:give me |provide )?(?:an? )?(?:summary|overview) of (?:this |these |the )?"
+    r"(?:report|document|pdf|file|documents|reports|collection))[?.!]*", re.IGNORECASE,
+)
+
+
+def _indexing_message(db, collection, name):
+    statuses = {
+        row[0] for row in db.query(IngestionJobModel.status).filter_by(
+            workspace_id=collection.workspace_id, collection_id=collection.id,
+        ).all()
+    }
+    if "processing" in statuses:
+        return f"Documents in {name} are being indexed. You can ask questions when a document is ready."
+    if "queued" in statuses:
+        return f"Documents in {name} are queued for indexing. You can ask questions when a document is ready."
+    if "failed" in statuses:
+        return f"Indexing failed in {name}. Open Collections & Documents to check the upload."
+    return f"No indexed documents in {name}. Upload a PDF in Collections & Documents to start."
 
 logger = logging.getLogger(__name__)
 
@@ -399,6 +423,8 @@ def query_documents(
     # Check declarative collection registry for manifest & published snapshot existence
     if workspace_only or not collection_registry.has_collection(requested_cid):
         if db_col is not None:
+            if workspace_only and retrieval_service.get_active_snapshot_dir(db_col.id) is None:
+                raise HTTPException(409, _indexing_message(db, db_col, db_col.name))
             has_data = False
             if hasattr(retrieval_service, "has_collection_data"):
                 has_data = retrieval_service.has_collection_data(requested_cid)
@@ -409,7 +435,7 @@ def query_documents(
             if not has_data:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Collection '{requested_cid}' is unpublished; no active published index snapshot was found.",
+                    detail=f"No documents in {db_col.name} are indexed yet.",
                 )
             if db_col.enforce_regulatory_graph:
                 raise HTTPException(
@@ -476,10 +502,15 @@ def query_documents(
 
     # Define collection-aware scope notice based on authoritative policy
     collection_scope_notice = (
-        f"Verified document collection: excerpts verified verbatim from {collection_name} ({resolved_cid})."
+        f"Verified document collection: excerpts verified verbatim from {collection_name}."
     )
 
     query = request.query.strip()
+    overview = (
+        db_col is not None and not db_col.is_system and not db_col.is_public
+        and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC
+        and bool(_OVERVIEW_QUERY.fullmatch(query))
+    )
     top_k = request.top_k
     include_superseded = request.include_superseded
 
@@ -496,13 +527,16 @@ def query_documents(
 
     # 1. Execute server-side hybrid retrieval with collection dispatch
     try:
-        retrieval_response = retrieval_service.search_hybrid(
-            query=query,
-            top_k=50,
-            candidate_k=50,
-            rrf_k=60,
-            filters=filters,
-            collection_id=resolved_cid,
+        retrieval_response = (
+            retrieval_service.search_overview(query, resolved_cid, min(top_k, 5), filters)
+            if overview else retrieval_service.search_hybrid(
+                query=query,
+                top_k=50,
+                candidate_k=50,
+                rrf_k=60,
+                filters=filters,
+                collection_id=resolved_cid,
+            )
         )
     except SnapshotIntegrityError:
         raise
@@ -514,11 +548,14 @@ def query_documents(
         )
 
     # 2. Filter candidates through relevance safeguards
-    relevant_results, intent, assessments = filter_relevant_candidates(
-        query=query,
-        candidates=retrieval_response.results,
-        policy_type=grounding_policy.policy_type,
-    )
+    if overview:
+        relevant_results, intent, assessments = retrieval_response.results, QueryIntent.GENERAL_REQUIREMENT, []
+    else:
+        relevant_results, intent, assessments = filter_relevant_candidates(
+            query=query,
+            candidates=retrieval_response.results,
+            policy_type=grounding_policy.policy_type,
+        )
 
     # Enforce strict collection ownership on retrieved candidates before evidence assembly
     isolated_relevant_results = []
@@ -533,6 +570,8 @@ def query_documents(
     if not isinstance(service_chunks, list):
         service_chunks = getattr(retrieval_service, "chunks", None)
     service_chunk_map = {c.chunk_id: c for c in service_chunks} if isinstance(service_chunks, list) else {}
+    if workspace_only and not service_chunk_map and not retrieval_response.results:
+        raise HTTPException(409, _indexing_message(db, db_col, collection_name))
 
     service_docs = None
     if hasattr(retrieval_service, "get_documents"):
@@ -570,7 +609,7 @@ def query_documents(
 
     relevant_results = isolated_relevant_results[:top_k]
 
-    corpus_label = f"{request.domain} corpus" if request.domain else f"{collection_name} ({resolved_cid})"
+    corpus_label = f"{request.domain} corpus" if request.domain else collection_name
 
     # Phase 6.3C: Explicit collection-aware scope evaluation
     candidate_texts = " ".join([r.text for r in relevant_results]) if relevant_results else ""
@@ -817,7 +856,7 @@ def query_documents(
         domain=request.domain,
         candidate_count=gate_response.retrieval_candidate_count,
         abstention_reason=gate_response.abstention_reason,
-        collection_name=f"{collection_name} ({resolved_cid})",
+        collection_name=collection_name,
         policy=grounding_policy,
     )
 
@@ -838,7 +877,8 @@ def query_documents(
         else str(grounding_policy.policy_type)
     )
 
-    synthesis_result = synthesis_service.synthesize_answer(
+    answer_service = SynthesisService(ExtractiveOverviewProvider()) if overview else synthesis_service
+    synthesis_result = answer_service.synthesize_answer(
         query=query,
         verified_excerpts=gate_response.verified_excerpts,
         disposition=gate_response.disposition,

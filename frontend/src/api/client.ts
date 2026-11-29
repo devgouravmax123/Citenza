@@ -387,13 +387,15 @@ export async function uploadCollectionDocument(
 export async function fetchCollectionIngestionJobs(
   workspaceId: string,
   collectionId: string,
-  token: string
+  token: string,
+  signal?: AbortSignal,
 ): Promise<CollectionIngestionJob[]> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}/ingestion-jobs`,
     {
       method: 'GET',
       headers: buildHeaders(token),
+      signal,
     }
   );
 
@@ -438,13 +440,15 @@ export async function fetchCollectionIngestionJob(
 export async function fetchCollectionDocuments(
   workspaceId: string,
   collectionId: string,
-  token: string
+  token: string,
+  signal?: AbortSignal,
 ): Promise<CollectionDocument[]> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}/documents`,
     {
       method: 'GET',
       headers: buildHeaders(token),
+      signal,
     }
   );
 
@@ -628,6 +632,8 @@ export async function queryDocuments(
             ? 'Authentication required to query this private collection.'
             : response.status === 404
             ? 'The requested collection was not found or is not accessible.'
+            : response.status === 409
+            ? detailMsg
             : response.status === 422
             ? `Validation Error: ${detailMsg}`
             : response.status === 500
@@ -832,10 +838,11 @@ export async function uploadGuestDocument(
   return response.json();
 }
 
-export async function fetchGuestDocuments(token: string): Promise<GuestDocument[]> {
+export async function fetchGuestDocuments(token: string, signal?: AbortSignal): Promise<GuestDocument[]> {
   const response = await fetch(`${API_BASE_URL}/api/v1/guest/documents`, {
     method: 'GET',
     headers: buildHeaders(token),
+    signal,
   });
 
   if (!response.ok) {
@@ -845,10 +852,11 @@ export async function fetchGuestDocuments(token: string): Promise<GuestDocument[
   return response.json();
 }
 
-export async function fetchGuestJobs(token: string): Promise<GuestJob[]> {
+export async function fetchGuestJobs(token: string, signal?: AbortSignal): Promise<GuestJob[]> {
   const response = await fetch(`${API_BASE_URL}/api/v1/guest/jobs`, {
     method: 'GET',
     headers: buildHeaders(token),
+    signal,
   });
 
   if (!response.ok) {

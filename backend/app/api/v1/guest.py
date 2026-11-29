@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.services.erasure import reserve_upload, finish_upload, upload_digest, upload_key
+from app.services.ingestion_dispatch import has_due_ingestion, notify_ingestion
 from app.core.request_work import bounded_request
 from app.core.config import Settings, get_settings
 from app.core.auth import decode_access_token
@@ -666,6 +667,9 @@ def upload_guest_document(
             # Reservation survives rollback, including an ambiguous commit outcome.
             raise HTTPException(503, "Document registration failed.") from None
 
+    if db is not None:
+        notify_ingestion()
+
     docs.append(doc_record)
     _memory_guest_documents[session_id] = docs
     jobs.append(job_record)
@@ -757,6 +761,8 @@ def list_guest_jobs(
                 .all()
             )
             if db_jobs:
+                if has_due_ingestion(db_jobs):
+                    notify_ingestion()
                 return [
                     {
                         "id": str(j.id),
@@ -764,6 +770,7 @@ def list_guest_jobs(
                         "collection_id": j.collection_id,
                         "status": j.status,
                         "stage": j.stage or "pending",
+                        "retry_count": max(0, (j.attempt_count or 0) - 1),
                         "created_at": j.created_at.isoformat() if j.created_at else None,
                         "error_message": (
                             j.error_details.get("reason")

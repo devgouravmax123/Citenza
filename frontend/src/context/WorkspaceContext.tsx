@@ -29,7 +29,7 @@ interface WorkspaceContextValue {
   workspaceCollections: WorkspaceCollection[];
   isCollectionsLoading: boolean;
   collectionsError: string | null;
-  createNewCollection: (input: WorkspaceCollectionCreateInput) => Promise<WorkspaceCollection>;
+  createNewCollection: (input: Omit<WorkspaceCollectionCreateInput, 'id'>) => Promise<WorkspaceCollection>;
   deleteExistingCollection: (collectionId: string) => Promise<void>;
   refreshCollections: () => Promise<void>;
 }
@@ -232,12 +232,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   };
 
   const createNewCollection = async (
-    input: WorkspaceCollectionCreateInput
+    input: Omit<WorkspaceCollectionCreateInput, 'id'>
   ): Promise<WorkspaceCollection> => {
     if (!token) throw new Error('Authentication required to create a collection.');
     if (!activeWorkspaceId) throw new Error('No active workspace selected.');
 
-    const col = await createWorkspaceCollection(activeWorkspaceId, input, token);
+    const id = `collection_${crypto.randomUUID().replaceAll('-', '')}`;
+    const col = await createWorkspaceCollection(activeWorkspaceId, { ...input, id }, token);
     await refreshCollections();
     return col;
   };

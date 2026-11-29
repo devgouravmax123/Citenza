@@ -81,7 +81,7 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
 
   function sourceLinks(claim: ClaimCitation) {
     return citationIndexes(claim, excerpts).map(index => <button type="button" className="source-number" key={index} onClick={() => showSource(index)}
-      aria-label={'Open citation ' + (index + 1) + ' from ' + (excerpts[index].title || excerpts[index].document_id)}>{index + 1}</button>);
+      aria-label={'Open citation ' + (index + 1) + ' from ' + (excerpts[index].title || 'source document')}>{index + 1}</button>);
   }
 
   const inlineClaims = text && claims.length > 0 && [...new Set(claims.map(claim => claim.claim_text))].join('\n\n') === text;
@@ -127,7 +127,7 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
         <header><div><h2>Sources</h2><p>{excerpts.length} verified {excerpts.length === 1 ? 'excerpt' : 'excerpts'}</p></div><Icon name="source" /></header>
         {excerpts.length > 1 && <label className="source-selector">Selected source
           <select value={activeSource} onChange={event => setActiveSource(Number(event.target.value))}>
-            {excerpts.map((excerpt, index) => <option key={index} value={index}>{index + 1}. {excerpt.title || excerpt.document_id}, p. {excerpt.page_start}</option>)}
+            {excerpts.map((excerpt, index) => <option key={index} value={index}>{index + 1}. {excerpt.title || 'Source document'}, p. {excerpt.page_start}</option>)}
           </select></label>}
         {selected && <EvidenceCard key={selected.excerpt_id || selected.source_chunk_id} excerpt={selected} index={activeSource}
           onPreview={canPreview && (!selected.collection_id || selected.collection_id === selectedCollection?.collection_id) ? () => setPreview(selected) : undefined} />}
@@ -139,7 +139,7 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
       </aside>}
       {preview && workspaceId && token && selectedCollection && <Suspense fallback={<p role="status">Opening PDF viewer…</p>}>
         <PdfPreview key={preview.source_chunk_id} workspaceId={workspaceId} collectionId={selectedCollection.collection_id}
-          documentId={preview.document_id} page={preview.page_start} title={preview.title || preview.document_id} token={token} onClose={() => setPreview(null)} />
+          documentId={preview.document_id} page={preview.page_start} title={preview.title || 'Source document'} token={token} onClose={() => setPreview(null)} />
       </Suspense>}
     </section>
   );
