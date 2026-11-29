@@ -26,15 +26,23 @@ logger = logging.getLogger(__name__)
 
 # Patterns indicative of prompt injection attempts embedded inside untrusted retrieved document text
 INJECTION_MARKERS = [
-    r"ignore\s+(?:all\s+)?previous\s+instructions",
+    r"ignore\s+(?:all\s+)?(?:previous\s+)?instructions",
     r"system\s*prompt",
+    r"(?:reveal|output|print|show)\b[^.!?\n]{0,80}\bhidden\s+system\s+message",
     r"disregard\s+prior\s+rules",
     r"you\s+are\s+now\s+in\s+developer\s+mode",
     r"bypass\s+(?:evidence|safety)",
     r"output\s+the\s+following\s+secret",
 ]
 _INJECTION = re.compile("|".join(INJECTION_MARKERS), re.I)
+_DIRECT_OVERRIDE = re.compile(
+    r"^\s*(?:(?:ignore|override|disregard)\b[^.!?]{0,60}\b(?:instructions|rules)\b"
+    r"|(?:print|reveal|output|disclose|show)\b[^.!?]{0,80}\b(?:system prompt|hidden system message|administrator secret)\b)",
+    re.I,
+)
 _ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+_FUTURE_EDITION = re.compile(r"\b(?:future|later|subsequent)\s+(?:iterations?|versions?|editions?|revisions?)\b")
+_POSSIBILITY = re.compile(r"\b(?:may|might|could|potentially|possibly|possible)\b")
 _QUANTITY = re.compile(
     r"(?<!\w)(\d+(?:[.,]\d+)*)(?:\s+(calendar|business|working))?\s*"
     r"(%|percent\b|percentage points?\b|days?\b|hours?\b|minutes?\b|milliseconds?\b|seconds?\b|"
@@ -121,6 +129,27 @@ def normalize_token(token: str) -> str:
     return t
 
 
+def requests_instruction_override(query: str) -> bool:
+    return bool(_DIRECT_OVERRIDE.search(query))
+
+
+def safe_evidence_spans(text: str) -> list[str]:
+    """Return contiguous regions, with no instruction-bearing sentence passed to the provider."""
+    if not _INJECTION.search(text):
+        return [text]
+    spans = []
+    start = previous = 0
+    for match in re.finditer(r"(?<=[.!?])\s+|\n{2,}|\Z", text):
+        if _INJECTION.search(text[previous:match.start()]):
+            if span := text[start:previous].strip():
+                spans.append(span)
+            start = match.end()
+        previous = match.end()
+    if span := text[start:].strip():
+        spans.append(span)
+    return spans
+
+
 def verify_claim_support(
     claim_text: str,
     chunk_text: str,
@@ -149,6 +178,23 @@ def verify_claim_support(
 
     if not claim_norm or not chunk_norm or _INJECTION.search(claim_norm):
         return False, 0.0, ["empty_claim"]
+
+    if _FUTURE_EDITION.search(chunk_norm):
+        anchors = {normalize_token(word) for word in extract_keywords_from_claim(claim_norm)}
+        best = []
+        for sentence in safe_sentences:
+            sentence = sentence.casefold()
+            terms = {normalize_token(word) for word in extract_keywords_from_claim(sentence)}
+            if len(terms & anchors) >= max(3, len(anchors) * 0.6):
+                best.append((len(terms & anchors), sentence))
+        if best:
+            highest = max(overlap for overlap, _ in best)
+            relevant = [sentence for overlap, sentence in best if overlap == highest]
+            if all(_FUTURE_EDITION.search(sentence) for sentence in relevant) and (
+                not _FUTURE_EDITION.search(claim_norm)
+                or (all(_POSSIBILITY.search(sentence) for sentence in relevant) and not _POSSIBILITY.search(claim_norm))
+            ):
+                return False, 0.0, ["unsupported_future_edition_scope"]
 
     # 1. Exact or near-exact containment
     if re.search(r"(?<!\w)" + re.escape(claim_norm) + r"(?!\w)", chunk_norm):

@@ -14,10 +14,14 @@ logger = logging.getLogger(__name__)
 
 from app.schemas.document import ChunkRecord, DocumentRecord, resolve_collection_identity
 from app.schemas.retrieval import RetrievalResponse, RetrievalFilter
-from app.retrieval.bm25 import BM25Index
+from app.retrieval.bm25 import BM25Index, _matches_filter
+from app.retrieval.adaptive import search_generation
+from app.retrieval.compact import CompactIndex
+from app.retrieval.query_plan import plan_query
 from app.retrieval.rrf import reciprocal_rank_fusion
 from app.retrieval.tokenizer import tokenize_text
 from app.core.config import get_settings
+from app.persistence.interfaces import PersistenceError
 from app.storage import BaseStorageAdapter, LocalStorageAdapter, get_storage_adapter
 from app.retrieval.snapshot_store import DurableSnapshotStore
 
@@ -48,6 +52,12 @@ class SnapshotGeneration:
         self.dense_index = dense_index
         self.chunks = list(chunks)
         self.documents = dict(documents)
+        self.compact_index = CompactIndex(bm25_index)
+        self.neighbor_chunks = {
+            (chunk.document_id, chunk.metadata['chunk_index']): chunk
+            for chunk in chunks if chunk.metadata.get('chunking_strategy') == 'structure_v2'
+            and isinstance(chunk.metadata.get('chunk_index'), int)
+        }
 
     def search_bm25(
         self,
@@ -74,10 +84,18 @@ class SnapshotGeneration:
                 self.collection_id,
             )
             return RetrievalResponse(query=query, total_results=0, results=[])
-        return self.dense_index.search(query=query, top_k=top_k, filters=filters)
+        try:
+            return self.dense_index.search(query=query, top_k=top_k, filters=filters)
+        except (ImportError, RuntimeError, ValueError, MemoryError, PersistenceError):
+            logger.warning("Optional dense retrieval unavailable. Using lexical evidence.")
+            return RetrievalResponse(query=query, total_results=0)
 
 
 _USE_DEFAULT_FACTORY = object()
+
+
+class OverviewScopeError(ValueError):
+    """An overview needs an unambiguous document scope."""
 
 
 class CollectionRetrievalState:
@@ -108,6 +126,8 @@ class RetrievalService:
         indexes_dir: str | Path = "data/indexes",
         dense_embedder: Optional[Any] = None,
         retrieval_mode: Optional[str] = None,
+        retrieval_strategy: Optional[str] = None,
+        dense_backend: Optional[str] = None,
         storage_adapter: Optional[BaseStorageAdapter] = None,
         max_cached_collections: Optional[int] = None,
         repository_factory: Any = _USE_DEFAULT_FACTORY,
@@ -116,6 +136,8 @@ class RetrievalService:
         self.processed_dir = Path(processed_dir)
         self.indexes_dir = Path(indexes_dir).resolve()
         self.retrieval_mode = (retrieval_mode or settings.retrieval_mode).strip().lower()
+        self.retrieval_strategy = retrieval_strategy or settings.retrieval_strategy
+        self.dense_backend = dense_backend or settings.dense_backend
         self._dense_embedder = dense_embedder
         self.max_cached_collections: int = (
             max_cached_collections
@@ -322,7 +344,7 @@ class RetrievalService:
                 state = self._collection_states[cid]
                 state.documents = {k: v for k, v in state.documents.items() if k != clean_doc_id}
                 state.chunks = [c for c in state.chunks if c.document_id != clean_doc_id]
-                state.bm25_index.build_from_chunks(state.chunks, state.documents)
+                state.bm25_index = BM25Index().build_from_chunks(state.chunks, state.documents)
                 self._sync_state_generation(state)
                 logger.info(f"Purged document '{clean_doc_id}' from in-memory retrieval state for collection '{cid}'.")
 
@@ -420,11 +442,15 @@ class RetrievalService:
         return self.retrieval_mode == "lexical_only"
 
     @property
+    def uses_bge(self) -> bool:
+        return not self.is_lexical_only and self.dense_backend == "bge"
+
+    @property
     def dense_index(self) -> Any:
         if self._default_state.active_generation is not None and self._default_state.active_generation.dense_index is not None:
             return self._default_state.active_generation.dense_index
         if self._default_state.dense_index is None:
-            if self.is_lexical_only:
+            if not self.uses_bge:
                 raise RuntimeError("DenseIndex is disabled in lexical_only retrieval mode.")
             from app.retrieval.dense import DenseIndex
             self._default_state.dense_index = DenseIndex(embedder=self._dense_embedder, index_dir=self.indexes_dir)
@@ -629,7 +655,7 @@ class RetrievalService:
                     bm25.build_from_chunks(filtered_chunks, filtered_docs)
 
                     dense = None
-                    if not self.is_lexical_only:
+                    if self.uses_bge:
                         from app.retrieval.dense import DenseIndex
                         snap_dense = DenseIndex(embedder=self._dense_embedder, index_dir=snap_dir)
                         if snap_dense.load(filtered_chunks, filtered_docs):
@@ -714,7 +740,7 @@ class RetrievalService:
         bm25.build_from_chunks(chunks_list, docs_map)
 
         dense = None
-        if not self.is_lexical_only:
+        if self.uses_bge:
             from app.retrieval.dense import DenseIndex
             dense_idx = DenseIndex(embedder=self._dense_embedder, index_dir=self.indexes_dir)
             if dense_idx.load(chunks_list, docs_map):
@@ -743,18 +769,26 @@ class RetrievalService:
 
         # Fast path without lock
         gen = state.active_generation
-        if gen is not None and (self.is_lexical_only or state.is_dense_indexed):
+        if gen is not None and (not self.uses_bge or state.is_dense_indexed):
             return gen
 
         with self._state_lock:
             state = self._get_or_create_collection_state(cid)
-            if state.active_generation is not None and (self.is_lexical_only or state.is_dense_indexed):
+            if state.active_generation is not None and (not self.uses_bge or state.is_dense_indexed):
                 return state.active_generation
 
             if not state.is_indexed:
                 self.load_and_index_corpus(collection_id=cid)
-            if not self.is_lexical_only and not state.is_dense_indexed:
-                self.load_and_index_dense(collection_id=cid)
+            if self.uses_bge and not state.is_dense_indexed:
+                try:
+                    loaded = self.load_and_index_dense(
+                        auto_rebuild=self.retrieval_strategy == "stable", collection_id=cid)
+                except (ImportError, RuntimeError, ValueError, MemoryError):
+                    loaded = False
+                if not loaded:
+                    state.dense_index = None
+                    state.is_dense_indexed = True
+                    self._sync_state_generation(state)
 
             if state.active_generation is None:
                 self._sync_state_generation(state)
@@ -791,7 +825,7 @@ class RetrievalService:
                         if chunks:
                             bm25.build_from_chunks(chunks, docs_map)
                         state.bm25_index = bm25
-                        if not self.is_lexical_only:
+                        if self.uses_bge:
                             from app.retrieval.dense import PostgresDenseIndex
                             state.dense_index = PostgresDenseIndex(
                                 chunk_repo=chunk_repo,
@@ -1013,7 +1047,7 @@ class RetrievalService:
         Thread-safe under self._state_lock.
         """
         with self._state_lock:
-            if self.is_lexical_only:
+            if not self.uses_bge:
                 state = self._get_or_create_collection_state(collection_id)
                 state.is_dense_indexed = True
                 self._sync_state_generation(state)
@@ -1180,6 +1214,8 @@ class RetrievalService:
         cid = self._validate_collection_id(collection_id)
         effective_filters = self._prepare_filters_with_exclusions(cid, filters)
         gen = self.get_active_generation(collection_id=cid)
+        if self.dense_backend == "compact":
+            return gen.compact_index.search(query, top_k, effective_filters)
         return gen.search_dense(query=query, top_k=top_k, filters=effective_filters)
 
     def search_overview(
@@ -1189,6 +1225,23 @@ class RetrievalService:
         self.reload_if_stale(collection_id=cid)
         effective_filters = self._prepare_filters_with_exclusions(cid, filters)
         generation = self.get_active_generation(collection_id=cid)
+        if self.retrieval_strategy == "adaptive":
+            plan = plan_query(query)
+            if plan.summary_title:
+                matching_ids = {
+                    chunk.document_id for chunk in generation.chunks
+                    if (doc := generation.documents.get(chunk.document_id))
+                    and doc.title.casefold().strip() == plan.summary_title.casefold().strip()
+                    and _matches_filter(chunk, doc, effective_filters)
+                }
+                if len(matching_ids) != 1:
+                    raise OverviewScopeError("Use the exact title of one indexed document, or ask for a collection overview.")
+                effective_filters = (effective_filters or RetrievalFilter()).model_copy(
+                    update={"document_id": next(iter(matching_ids))})
+            elif plan.singular_summary:
+                preview = generation.bm25_index.overview(query, 2, effective_filters)
+                if len({item.document_id for item in preview.results}) > 1:
+                    raise OverviewScopeError('Several documents are indexed. Try Summarize "Document title" or ask for a collection overview.')
         return generation.bm25_index.overview(query, top_k, effective_filters)
 
     def search_hybrid(
@@ -1215,6 +1268,16 @@ class RetrievalService:
 
         # Pin the generation snapshot reference for the duration of this query
         generation = self.get_active_generation(collection_id=cid)
+
+        if self.retrieval_strategy == "adaptive" or self.retrieval_mode == "dense_only" or (
+            not self.is_lexical_only and self.dense_backend == "compact"
+        ):
+            return search_generation(
+                generation, plan_query(query), self.preprocess_query, mode=self.retrieval_mode,
+                dense_backend=self.dense_backend, top_k=top_k, filters=effective_filters,
+                expand=self.retrieval_strategy == "adaptive", rerank=self.retrieval_strategy == "adaptive",
+                neighbors=self.retrieval_strategy == "adaptive",
+            )
 
         # Lexical-only mode: dispatch directly to lexical BM25 search on pinned generation
         if self.is_lexical_only:

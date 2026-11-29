@@ -114,6 +114,7 @@ jobs:
         if: steps.queue.outputs.due == 'true'
         env:
           DEPLOYMENT_PROFILE: scheduled-worker
+          INGESTION_CHUNKING: ${{ vars.INGESTION_CHUNKING || 'legacy' }}
           WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}

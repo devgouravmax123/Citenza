@@ -18,10 +18,13 @@ from app.schemas.safety_gate import (
 )
 from app.retrieval.service import RetrievalService
 from app.retrieval.snapshot_store import SnapshotIntegrityError
+from app.retrieval.query_plan import has_equivalent_timing_evidence, plan_query
+from app.retrieval.service import OverviewScopeError
 from app.persistence.postgres import get_api_repository_factory
 from app.grounding.safety_gate import AnswerSafetyGate
 from app.grounding.validator import CitationValidator
 from app.synthesis.service import ExtractiveOverviewProvider, SynthesisService, get_synthesis_service
+from app.synthesis.verifier import requests_instruction_override
 from app.core.rate_limiter import get_query_rate_limiter
 
 from app.grounding.classifier import QueryIntent, classify_query_intent
@@ -108,11 +111,15 @@ def get_retrieval_service(settings: Settings = Depends(get_settings)) -> Retriev
             or str(_retrieval_service.processed_dir) != settings.processed_dir
             or str(_retrieval_service.indexes_dir) != settings.indexes_dir
             or _retrieval_service.retrieval_mode != settings.retrieval_mode.strip().lower()
+            or _retrieval_service.retrieval_strategy != settings.retrieval_strategy
+            or _retrieval_service.dense_backend != settings.dense_backend
         ):
             service = RetrievalService(
                 processed_dir=settings.processed_dir,
                 indexes_dir=settings.indexes_dir,
                 retrieval_mode=settings.retrieval_mode,
+                retrieval_strategy=settings.retrieval_strategy,
+                dense_backend=settings.dense_backend,
                 repository_factory=get_api_repository_factory(settings) if settings.is_database_enabled else None,
             )
             if settings.deployment_profile != "render-free":
@@ -353,7 +360,8 @@ def query_documents(
                 pass
             raise HTTPException(503, "Collection authorization is temporarily unavailable.") from None
 
-    workspace_only = get_settings().deployment_profile == "render-free"
+    settings = get_settings()
+    workspace_only = settings.deployment_profile == "render-free"
     if workspace_only and (db_col is None or db_col.is_public or db_col.is_system):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection not found.")
 
@@ -506,10 +514,18 @@ def query_documents(
     )
 
     query = request.query.strip()
+    if requests_instruction_override(query):
+        reason = "Ask a question about the indexed documents."
+        return QueryResponse(query=query, disposition=AnswerDisposition.CONTROLLED_ABSTENTION,
+                             technical_validation_passed=True, summary_narrative=reason, abstention_reason=reason,
+                             pilot_corpus_scope_limitation=collection_scope_notice, synthesis_status="ABSTAINED")
+    plan = plan_query(query) if settings.retrieval_strategy == "adaptive" else None
+    if plan and plan.intent == "ambiguous" and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC:
+        raise HTTPException(400, 'Specify the document or topic, or ask for a collection overview.')
     overview = (
         db_col is not None and not db_col.is_system and not db_col.is_public
         and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC
-        and bool(_OVERVIEW_QUERY.fullmatch(query))
+        and (plan.intent == "summary" if plan else bool(_OVERVIEW_QUERY.fullmatch(query)))
     )
     top_k = request.top_k
     include_superseded = request.include_superseded
@@ -531,13 +547,15 @@ def query_documents(
             retrieval_service.search_overview(query, resolved_cid, min(top_k, 5), filters)
             if overview else retrieval_service.search_hybrid(
                 query=query,
-                top_k=50,
+                top_k=(36 if plan.wide else 24) if plan else 50,
                 candidate_k=50,
                 rrf_k=60,
                 filters=filters,
                 collection_id=resolved_cid,
             )
         )
+    except OverviewScopeError as exc:
+        raise HTTPException(400, str(exc)) from exc
     except SnapshotIntegrityError:
         raise
     except Exception as e:
@@ -556,6 +574,19 @@ def query_documents(
             candidates=retrieval_response.results,
             policy_type=grounding_policy.policy_type,
         )
+        if plan and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC:
+            covered = {}
+            for part in plan.parts:
+                matches, _, _ = filter_relevant_candidates(part, retrieval_response.results, grounding_policy.policy_type)
+                if matches:
+                    covered.setdefault(matches[0].chunk_id, matches[0])
+            for item in relevant_results:
+                covered.setdefault(item.chunk_id, item)
+            if not covered:
+                for item in retrieval_response.results:
+                    if has_equivalent_timing_evidence(plan, item.text):
+                        covered[item.chunk_id] = item
+            relevant_results = list(covered.values())
 
     # Enforce strict collection ownership on retrieved candidates before evidence assembly
     isolated_relevant_results = []

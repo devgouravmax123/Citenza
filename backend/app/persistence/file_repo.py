@@ -215,6 +215,8 @@ class FileChunkRepository(ChunkRepository):
         query_vector: Any,
         top_k: int = 10,
         model_name: str = "BAAI/bge-small-en-v1.5",
+        *,
+        allowed_chunk_ids: Optional[List[str]] = None,
     ) -> List[Tuple[str, float]]:
         if not collection_id or not isinstance(collection_id, str) or not collection_id.strip():
             raise ValueError("collection_id must be a non-empty string")

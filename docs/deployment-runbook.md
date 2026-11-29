@@ -10,6 +10,8 @@ For upload-triggered ingestion, set `INGESTION_DISPATCH_REPOSITORY` to the deplo
 
 Public Actions logs show step outcomes and exit codes. Use the restricted queue and erasure records for tenant-specific diagnostics.
 
+Phase 6 candidate modes, the evidence gates and rollback controls are documented in [the retrieval architecture](phase6.md). The existing deployment configuration remains the release default.
+
 ## Configuration
 
 | Location | Required settings | Optional settings |

@@ -538,7 +538,7 @@ def test_private_collection_query_safety_staged(client: TestClient, db_session, 
         headers=owner["headers"],
     )
     assert unpub_query.status_code == 400
-    assert "unpublished" in unpub_query.json()["detail"].lower()
+    assert "indexed yet" in unpub_query.json()["detail"].lower()
 
     # 2. Non-member query receives generic 404
     outsider_query = client.post(
@@ -913,7 +913,7 @@ def test_live_retrieval_service_private_collection_search(client: TestClient, db
             headers=owner["headers"],
         )
         assert unpub_resp.status_code == 400
-        assert "unpublished" in unpub_resp.json()["detail"].lower()
+        assert "indexed yet" in unpub_resp.json()["detail"].lower()
 
         # 2. Non-member querying returns 404
         outsider_resp = client.post(

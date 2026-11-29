@@ -202,6 +202,7 @@ class DenseIndex:
                 chunk_id=chunk.chunk_id,
                 document_id=chunk.document_id,
                 title=doc_meta.title if doc_meta else None,
+                collection_id=(doc_meta.collection_id if doc_meta else None) or chunk.collection_id,
                 circular_number=doc_meta.circular_number if doc_meta else None,
                 issue_date=doc_meta.issue_date if doc_meta else None,
                 effective_date=doc_meta.effective_date if doc_meta else None,
@@ -289,34 +290,32 @@ class PostgresDenseIndex:
         if norm > 0:
             q_vec = q_vec / norm
 
-        candidate_multiplier = 4 if filters else 1
-        fetch_k = max(top_k * candidate_multiplier, 20)
+        eligible = {
+            chunk.chunk_id: chunk for chunk in self.chunks_map.values()
+            if (doc := self.doc_metadata.get(chunk.document_id))
+            and doc.collection_id in (None, self.collection_id)
+            and chunk.collection_id in (None, self.collection_id)
+            and _matches_filter(chunk, doc, filters)
+        }
+        if not eligible or len(eligible) > 4096:
+            return RetrievalResponse(query=query, total_results=0)
 
         similar_chunks = self.chunk_repo.search_similar_chunks(
             collection_id=self.collection_id,
             query_vector=q_vec,
-            top_k=fetch_k,
+            top_k=top_k,
             model_name=self.model_name,
+            allowed_chunk_ids=list(eligible),
         )
 
         results: List[RetrievalResult] = []
         rank = 1
         for chunk_id, sim_score in similar_chunks:
-            chunk = self.chunks_map.get(chunk_id)
-            if chunk is None:
-                try:
-                    chunk = self.chunk_repo.get_chunk(chunk_id)
-                    if chunk is not None:
-                        self.chunks_map[chunk_id] = chunk
-                except Exception:
-                    chunk = None
-
+            chunk = eligible.get(chunk_id)
             if chunk is None:
                 continue
 
             doc_meta = self.doc_metadata.get(chunk.document_id)
-            if not _matches_filter(chunk, doc_meta, filters):
-                continue
 
             meta = dict(chunk.metadata or {})
             meta["dense_score"] = round(float(sim_score), 6)
@@ -327,6 +326,7 @@ class PostgresDenseIndex:
                     chunk_id=chunk.chunk_id,
                     document_id=chunk.document_id,
                     title=doc_meta.title if doc_meta else None,
+                    collection_id=self.collection_id,
                     circular_number=doc_meta.circular_number if doc_meta else None,
                     issue_date=doc_meta.issue_date if doc_meta else None,
                     effective_date=doc_meta.effective_date if doc_meta else None,

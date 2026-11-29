@@ -28,7 +28,7 @@ from app.synthesis.provider import (
     SynthesisMalformedOutputError,
 )
 from app.synthesis.mock_provider import MockSynthesisProvider
-from app.synthesis.verifier import sanitize_and_validate_synthesis_output
+from app.synthesis.verifier import safe_evidence_spans, sanitize_and_validate_synthesis_output
 from app.synthesis.sufficiency import evidence_sentences, question_needs, source_metadata
 from app.grounding.relevance import extract_substantive_query_tokens, check_token_match
 
@@ -59,9 +59,12 @@ def _fit_evidence(item, remaining_bytes, preferred, query_terms):
             break
         start = item.text.index(span)
         suffix = item.text[start + len(span):]
-        qualifier = next(evidence_sentences(suffix), "")
-        if re.match(r"^(?:unless|except|only if|provided|however|this (?:limit|rule|exception)|subject to)\b", qualifier, re.I):
-            span = item.text[start:start + len(span) + suffix.index(qualifier) + len(qualifier)]
+        end = start + len(span)
+        for qualifier in evidence_sentences(suffix):
+            if not re.match(r"^(?:unless|except|only if|provided|however|but|otherwise|this (?:limit|rule|exception)|subject to)\b", qualifier, re.I):
+                break
+            end = item.text.index(qualifier, end) + len(qualifier)
+        span = item.text[start:end]
         shortened = item.model_copy(update={"text": span})
         if len(shortened.model_dump_json().encode("utf-8")) <= remaining_bytes:
             return shortened
@@ -72,6 +75,20 @@ def _missing_requirements(needs, evidence):
     return [part for part in needs if part.constrained and not any(
         part.spans(item.text, source_metadata(item)) for item in evidence
     )]
+
+
+def _prioritize_coverage(candidates, needs):
+    """Reserve the best-ranked source for each explicitly checkable requirement."""
+    selected = {}
+    for part in needs:
+        if not part.constrained:
+            continue
+        best = next((item for item in candidates if part.spans(item.text, source_metadata(item))), None)
+        if best:
+            selected.setdefault(best.chunk_id, best)
+    for item in candidates:
+        selected.setdefault(item.chunk_id, item)
+    return list(selected.values())
 
 
 def _create_default_provider() -> SynthesisProvider:
@@ -188,13 +205,17 @@ class SynthesisService:
             exc_coll_id = getattr(exc, "collection_id", None) or collection_id or ""
             if collection_id and exc_coll_id != collection_id:
                 continue
-            identity = (exc.document_id, exc.excerpt_text)
+            spans = safe_evidence_spans(exc.excerpt_text)
+            if not spans:
+                continue
+            evidence_text = max(spans, key=len)
+            identity = (exc.document_id, evidence_text)
             if identity in seen:
                 continue
             item = SynthesisEvidenceItem(
                     chunk_id=exc.source_chunk_id,
                     document_id=exc.document_id,
-                    text=exc.excerpt_text,
+                    text=evidence_text,
                     page_start=exc.page_start,
                     page_end=exc.page_end,
                     circular_number=exc.circular_number,
@@ -210,6 +231,8 @@ class SynthesisService:
             seen.add(identity)
 
         needs = question_needs(query) if norm_policy == "general_static" else ()
+        if getattr(settings, "retrieval_strategy", "stable") == "adaptive" and len(needs) > 1:
+            candidates = _prioritize_coverage(candidates, needs[:3])
         query_terms = extract_substantive_query_tokens(query)
         preferred = {item.chunk_id: [span for part in needs if part.constrained
                      for span in part.spans(item.text, source_metadata(item))] for item in candidates}

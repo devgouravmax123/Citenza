@@ -215,12 +215,13 @@ class IngestionOrchestrator:
 
         self.chunk_batch_size = chunk_batch_size
         self.downloader = downloader or SecurePDFDownloader()
-        self.extractor = extractor or PDFExtractor()
-        self.chunker = chunker or TextChunker()
+        settings = get_settings()
+        structure_aware = settings.ingestion_chunking == "structure_v2"
+        self.extractor = extractor or PDFExtractor(preserve_layout=structure_aware)
+        self.chunker = chunker or TextChunker(structure_aware=structure_aware, structure_version=2)
         self.embedder = embedder or DenseEmbedder()
         self.heartbeat_interval_seconds = heartbeat_interval_seconds
 
-        settings = get_settings()
         self.indexes_dir = Path(indexes_dir or settings.indexes_dir).resolve()
         self.processed_dir = Path(processed_dir or settings.processed_dir).resolve()
         if storage_adapter is not None:

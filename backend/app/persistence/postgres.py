@@ -510,6 +510,8 @@ class PostgresChunkRepository(ChunkRepository):
         query_vector: np.ndarray,
         top_k: int = 10,
         model_name: str = "BAAI/bge-small-en-v1.5",
+        *,
+        allowed_chunk_ids: Optional[List[str]] = None,
     ) -> List[Tuple[str, float]]:
         """
         Exact vector cosine distance search scoped to collection_id using pgvector <=> operator:
@@ -536,7 +538,9 @@ class PostgresChunkRepository(ChunkRepository):
                     JOIN regulatory_documents rd ON rd.id = dv.document_id
                     WHERE rd.collection_id = :collection_id
                       AND ce.model_name = :model_name
-                    ORDER BY ce.embedding <=> (:query_vec)::vector ASC
+                      AND (CAST(:allowed_chunk_ids AS text[]) IS NULL
+                           OR ce.chunk_id = ANY(CAST(:allowed_chunk_ids AS text[])))
+                    ORDER BY ce.embedding <=> (:query_vec)::vector ASC, ce.chunk_id
                     LIMIT :top_k
                     """
                 )
@@ -548,6 +552,7 @@ class PostgresChunkRepository(ChunkRepository):
                         "query_vec": vec_str,
                         "collection_id": cid,
                         "model_name": model_name,
+                        "allowed_chunk_ids": allowed_chunk_ids,
                         "top_k": top_k,
                     },
                 ).all()

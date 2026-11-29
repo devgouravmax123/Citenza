@@ -153,7 +153,7 @@ def get_readiness(current_settings: "Settings" = Depends(get_settings)) -> dict:
                     with open(manifest_path, "r", encoding="utf-8") as mf:
                         manifest_data = json.load(mf)
                     # Verify model compatibility only when in hybrid mode
-                    if not current_settings.is_lexical_only:
+                    if current_settings.uses_bge:
                         from app.retrieval.dense_embedder import DEFAULT_MODEL_NAME
                         snap_model = manifest_data.get("embedding_model")
                         if snap_model and snap_model != DEFAULT_MODEL_NAME:
@@ -165,7 +165,7 @@ def get_readiness(current_settings: "Settings" = Depends(get_settings)) -> dict:
                         if not (snap_dir / required_file).exists():
                             errors.append(f"Active snapshot is missing required index asset: {required_file}")
                     # Dense vector asset check only required when hybrid retrieval is active
-                    if not current_settings.is_lexical_only:
+                    if current_settings.uses_bge:
                         if not ((snap_dir / "dense_index.npy").exists() or (snap_dir / "embeddings.npy").exists()):
                             errors.append("Active snapshot is missing required index asset: dense_index.npy")
         except Exception as e:

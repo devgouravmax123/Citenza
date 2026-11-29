@@ -88,7 +88,8 @@ def test_4_lexical_only_exact_keyword_query(client, monkeypatch):
 
     # Ensure collection scope limitation is present
     assert "pilot_corpus_scope_limitation" in data
-    assert "general_synthetic" in data["pilot_corpus_scope_limitation"]
+    assert "Acme Global Technical and Organizational Documents" in data["pilot_corpus_scope_limitation"]
+    assert "general_synthetic" not in data["pilot_corpus_scope_limitation"]
 
     # Verify claim citations and answer text exist (Mock synthesis)
     assert data["synthesis_status"] in ["FULLY_ANSWERED", "PARTIALLY_ANSWERED"]

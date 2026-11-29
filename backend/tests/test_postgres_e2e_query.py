@@ -74,6 +74,7 @@ def test_postgres_dense_index_exact_cosine_search(mock_embedder, sample_pg_chunk
     docs, chunks = sample_pg_chunks_and_docs
     mock_chunk_repo = MagicMock()
     mock_chunk_repo.search_similar_chunks.return_value = [
+        ("chunk_not_in_published_generation", 0.99),
         ("chunk_pg_001", 0.95),
         ("chunk_pg_002", 0.72),
     ]
@@ -99,6 +100,8 @@ def test_postgres_dense_index_exact_cosine_search(mock_embedder, sample_pg_chunk
     call_args = mock_chunk_repo.search_similar_chunks.call_args[1]
     assert call_args["collection_id"] == "col_pg_test"
     assert call_args["query_vector"].shape == (384,)
+    assert set(call_args["allowed_chunk_ids"]) == {chunk.chunk_id for chunk in chunks}
+    mock_chunk_repo.get_chunk.assert_not_called()
 
 
 def test_postgres_dense_index_dimension_check(mock_embedder, sample_pg_chunks_and_docs):

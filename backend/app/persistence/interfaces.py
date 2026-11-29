@@ -152,6 +152,8 @@ class ChunkRepository(ABC):
         query_vector: np.ndarray,
         top_k: int = 10,
         model_name: str = "BAAI/bge-small-en-v1.5",
+        *,
+        allowed_chunk_ids: Optional[List[str]] = None,
     ) -> List[Tuple[str, float]]:
         """
         Exact cosine similarity search over chunk vectors scoped to a specific collection.

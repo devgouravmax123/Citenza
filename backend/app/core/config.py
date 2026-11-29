@@ -7,7 +7,7 @@ import os
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
-from typing import Optional
+from typing import Literal, Optional
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, field_validator
 
@@ -88,6 +88,12 @@ class Settings(BaseModel):
     rate_limit_query_burst: int = Field(default_factory=lambda: int(os.getenv("RATE_LIMIT_QUERY_BURST", "10")))
     # Phase 10.1.26: Configurable Retrieval Mode (hybrid vs lexical_only)
     retrieval_mode: str = Field(default_factory=lambda: os.getenv("RETRIEVAL_MODE", "hybrid"))
+    retrieval_strategy: Literal["stable", "adaptive"] = Field(
+        default_factory=lambda: os.getenv("RETRIEVAL_STRATEGY", "stable"), validate_default=True)
+    dense_backend: Literal["bge", "compact"] = Field(
+        default_factory=lambda: os.getenv("DENSE_BACKEND", "bge"), validate_default=True)
+    ingestion_chunking: Literal["legacy", "structure_v2"] = Field(
+        default_factory=lambda: os.getenv("INGESTION_CHUNKING", "legacy"), validate_default=True)
     # Phase 4 Reliability Hardening: LRU collection retrieval state cache capacity
     max_cached_collections: int = Field(default_factory=lambda: int(os.getenv("MAX_CACHED_COLLECTIONS", "5")))
     # Milestone 8: Authentication Configuration
@@ -104,6 +110,10 @@ class Settings(BaseModel):
     def is_lexical_only(self) -> bool:
         """Returns True if RETRIEVAL_MODE is lexical_only."""
         return self.retrieval_mode.strip().lower() == "lexical_only"
+
+    @property
+    def uses_bge(self) -> bool:
+        return not self.is_lexical_only and self.dense_backend == "bge"
 
     @property
     def is_production(self) -> bool:
@@ -310,8 +320,8 @@ class Settings(BaseModel):
             self.require_durable_storage()
             _ = self.get_auth_secret_key
         if self.deployment_profile == "render-free":
-            if not self.is_production or not self.is_lexical_only:
-                raise ValueError("render-free requires APP_ENV=production and RETRIEVAL_MODE=lexical_only.")
+            if not self.is_production or self.uses_bge:
+                raise ValueError("render-free requires APP_ENV=production with lexical_only or the compact dense backend.")
             self.require_postgres_login(self.database_url, "sebi_api", "DATABASE_URL")
             if self.worker_database_url or self.direct_database_url:
                 raise ValueError("Render API accepts only the API database credential.")
@@ -379,9 +389,9 @@ class Settings(BaseModel):
         if not v or not v.strip():
             return "hybrid"
         norm = v.strip().lower()
-        if norm not in ("hybrid", "lexical_only"):
+        if norm not in ("hybrid", "lexical_only", "dense_only"):
             raise ValueError(
-                f"Unsupported RETRIEVAL_MODE '{v}'. Must be either 'hybrid' or 'lexical_only'."
+                f"Unsupported RETRIEVAL_MODE '{v}'. Use 'hybrid', 'lexical_only' or 'dense_only'."
             )
         return norm
 

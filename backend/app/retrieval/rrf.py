@@ -20,6 +20,8 @@ def reciprocal_rank_fusion(
     k: int = 60,
     top_k: int = 5,
     query: str = "",
+    *,
+    neural_scores: bool = True,
 ) -> RetrievalResponse:
     """
     Fuse multiple ranked lists of RetrievalResult items using Reciprocal Rank Fusion (RRF).
@@ -70,7 +72,7 @@ def reciprocal_rank_fusion(
             # Record component diagnostics
             component_diagnostics[cid][f"{retriever_tag}_rank"] = one_based_rank
             component_diagnostics[cid][f"{retriever_tag}_score"] = res.score
-            if retriever_tag == "retriever_1" or "dense_score" in (res.metadata or {}):
+            if neural_scores and (retriever_tag == "retriever_1" or "dense_score" in (res.metadata or {})):
                 dense_val = (res.metadata or {}).get("dense_score", res.score)
                 component_diagnostics[cid]["dense_score"] = dense_val
                 component_diagnostics[cid]["dense_rank"] = one_based_rank
@@ -100,6 +102,7 @@ def reciprocal_rank_fusion(
             effective_date=base_item.effective_date,
             regulator=base_item.regulator,
             domain=base_item.domain,
+            collection_id=base_item.collection_id,
             sha256=base_item.sha256,
             page_start=base_item.page_start,
             page_end=base_item.page_end,
