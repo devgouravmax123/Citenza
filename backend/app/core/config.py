@@ -94,6 +94,8 @@ class Settings(BaseModel):
         default_factory=lambda: os.getenv("DENSE_BACKEND", "bge"), validate_default=True)
     ingestion_chunking: Literal["legacy", "structure_v2"] = Field(
         default_factory=lambda: os.getenv("INGESTION_CHUNKING", "legacy"), validate_default=True)
+    document_processing: Literal["pdf_legacy", "structured_v1"] = Field(
+        default_factory=lambda: os.getenv("DOCUMENT_PROCESSING", "pdf_legacy"), validate_default=True)
     # Phase 4 Reliability Hardening: LRU collection retrieval state cache capacity
     max_cached_collections: int = Field(default_factory=lambda: int(os.getenv("MAX_CACHED_COLLECTIONS", "5")))
     # Milestone 8: Authentication Configuration

@@ -35,6 +35,29 @@ from app.grounding.relevance import extract_substantive_query_tokens, check_toke
 logger = logging.getLogger(__name__)
 
 _COMPARISON = re.compile(r"\b(?:compar\w+|differences?|versus|respectively|each\s+(?:document|source))\b", re.I)
+_EQUATION_REQUEST = re.compile(r"(?:what is|show|quote) (?:the )?equation\s+\(?([a-z]?\d+(?:\.\d+)*)\)?[?.]?", re.I)
+
+
+def _numbered_equation(payload):
+    """Quote one unambiguous native equation for a direct locator request."""
+    match = _EQUATION_REQUEST.fullmatch(payload.query.strip())
+    if payload.policy_type != "general_static" or not match:
+        return None
+    number = match[1].casefold()
+    matches = []
+    for item in payload.evidence_items:
+        locator = item.source_locator
+        if not locator or locator.format != "pdf" or locator.method != "native":
+            continue
+        if not locator.label.casefold().endswith(f" · equation {number}"):
+            continue
+        matches.extend((item, line.strip()) for line in item.text.splitlines()
+                       if line.strip().casefold().endswith(f"({number})") and line.strip() != f"({number})")
+    if len(matches) != 1:
+        return None
+    item, equation = matches[0]
+    return SynthesisOutput(status=SynthesisStatus.FULLY_ANSWERED, answer=equation,
+                           claims=[ClaimCitation(claim_text=equation, supporting_chunk_ids=[item.chunk_id])])
 
 
 def _evidence_order(excerpts, query, policy):
@@ -218,6 +241,7 @@ class SynthesisService:
                     text=evidence_text,
                     page_start=exc.page_start,
                     page_end=exc.page_end,
+                    source_locator=exc.source_locator,
                     circular_number=exc.circular_number,
                     title=exc.title,
                     issue_date=exc.issue_date,
@@ -282,9 +306,13 @@ class SynthesisService:
             policy_type=norm_policy,
         )
 
-        # 3. Call synthesis provider with error handling
+        # 3. Quote an exact equation when possible. Other questions use the configured provider.
         try:
-            raw_output = self._provider.synthesize(payload)
+            raw_output = _numbered_equation(payload)
+            if raw_output is None:
+                raw_output = self._provider.synthesize(payload)
+            else:
+                provider_name = "ExtractiveEquation"
         except SynthesisTimeoutError as e:
             logger.warning(
                 "Synthesis provider timed out: provider=%s, error=%s",

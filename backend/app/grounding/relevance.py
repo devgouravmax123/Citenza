@@ -532,6 +532,11 @@ def _filter_general_candidates(
 
         # Criterion A: Substantive lexical keyword match
         lexical_passed = (matched_count >= min_matched and coverage >= min_coverage)
+        kind = c.metadata.get("element_type")
+        structure = c.metadata.get("structure") or {}
+        reference = structure.get("number") if kind == "equation" else structure.get("figure_number") if kind == "figure" else None
+        matched_reference = bool(isinstance(reference, str) and reference and re.search(
+            rf"\b{kind}\s*\(?{re.escape(reference)}\)?(?=\s|[.,;?!]|$)", query, re.I))
 
         # Criterion B: Exceptional semantic similarity (pure conceptual paraphrase without exact lexical overlap)
         semantic_exceptional_passed = (
@@ -553,10 +558,12 @@ def _filter_general_candidates(
             and (matched_count >= min_moderate_matched and coverage >= 0.25)
         )
 
-        if lexical_passed or semantic_exceptional_passed or semantic_high_passed or semantic_moderate_passed:
+        if lexical_passed or matched_reference or semantic_exceptional_passed or semantic_high_passed or semantic_moderate_passed:
             is_relevant = True
             decision_code = RelevanceDecisionCode.RELEVANT_EVIDENCE
-            if semantic_exceptional_passed:
+            if matched_reference:
+                reason = "Passage carries the requested structured source reference."
+            elif semantic_exceptional_passed:
                 reason = f"Passage exhibits exceptional semantic similarity (score {dense_score:.3f} >= {SEMANTIC_EXCEPTIONAL_CONFIDENCE_THRESHOLD}) with query."
             elif semantic_high_passed:
                 reason = f"Passage exhibits strong semantic similarity (score {dense_score:.3f} >= {SEMANTIC_HIGH_CONFIDENCE_THRESHOLD}) and matches query anchor(s) {matched[:3]}."

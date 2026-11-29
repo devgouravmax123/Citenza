@@ -68,6 +68,7 @@ class CollectionIngestionJobStatusResponse(BaseModel):
     is_terminal: bool = False
     is_published: bool = False
     error_message: Optional[str] = None
+    failure_message: Optional[str] = None
     attempt_count: int = 0
     created_at: datetime
     updated_at: Optional[datetime] = None
@@ -87,6 +88,7 @@ class CollectionDocumentSummaryResponse(BaseModel):
     collection_id: str
     title: str
     circular_number: Optional[str] = None
+    format: str = "pdf"
     is_published: bool = False
     created_at: Optional[datetime] = None
 

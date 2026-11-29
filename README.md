@@ -2,6 +2,8 @@
 
 > **Your documents. Verified answers.**
 
+The Phase 7 candidate adds worker-side structured extraction for PDF, TXT, Markdown, CSV, DOCX, PPTX and XLSX. See the [supported formats, architecture and rollout plan](docs/phase7.md).
+
 Citenza is a production-grade, multi-user, self-service AI document intelligence and research platform. It empowers individuals and teams to create private workspaces, organize documents into custom collections, upload arbitrary PDF files from the browser, and ask natural-language questions with mathematically verified source citations, strict tenant data isolation, and deterministic fail-closed abstention.
 
 ---

@@ -15,6 +15,20 @@ export type RegulatoryStatus =
   | 'SUPERSEDED'
   | 'ACTIVE_CURRENT';
 
+export interface SourceLocator {
+  format: 'pdf' | 'txt' | 'md' | 'csv' | 'docx' | 'pptx' | 'xlsx';
+  label: string;
+  page?: number | null;
+  start?: number | null;
+  end?: number | null;
+  sheet?: string | null;
+  cells?: string | null;
+  bbox?: [number, number, number, number] | null;
+  method: 'native' | 'ocr' | 'structured_cells' | 'caption';
+  confidence?: number | null;
+  limitation?: string | null;
+}
+
 export interface ValidatedExcerptItem {
   collection_id?: string | null;
   excerpt_id: string;
@@ -23,8 +37,9 @@ export interface ValidatedExcerptItem {
   circular_number: string | null;
   title: string | null;
   issue_date: string | null;
-  page_start: number;
-  page_end: number;
+  page_start: number | null;
+  page_end: number | null;
+  source_locator?: SourceLocator | null;
   excerpt_text: string;
   regulatory_status: RegulatoryStatus;
   status_reason: string;
@@ -49,6 +64,7 @@ export interface CitationProvenance {
   sha256?: string | null;
   page_start?: number | null;
   page_end?: number | null;
+  source_locator?: SourceLocator | null;
   provision_id?: string | null;
   regulatory_status: string;
 }

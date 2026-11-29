@@ -15,6 +15,7 @@ import logging
 import re
 
 from app.schemas.document import ChunkRecord, DocumentRecord
+from app.schemas.source_locator import locator_from_metadata
 from app.schemas.retrieval import RetrievalResult, RetrievalResponse
 from app.schemas.citation import CitationItem, CitationStatus
 from app.schemas.graph_collection import GraphEdgeCollection
@@ -312,6 +313,9 @@ class AnswerSafetyGate:
             )
             grounded_item = rel_policy.resolve_item(temp_result)
 
+            locator = locator_from_metadata(chunk.metadata)
+            has_pages = not locator or locator.format == "pdf"
+
             validated_item = ValidatedExcerptItem(
                 excerpt_id=draft.excerpt_id,
                 source_chunk_id=chunk.chunk_id,
@@ -319,14 +323,17 @@ class AnswerSafetyGate:
                 circular_number=getattr(doc, "circular_number", None) if doc else None,
                 title=getattr(doc, "title", None) if doc else None,
                 issue_date=getattr(doc, "issue_date", None) if doc else None,
-                page_start=chunk.page_start,
-                page_end=chunk.page_end,
+                page_start=chunk.page_start if has_pages else None,
+                page_end=chunk.page_end if has_pages else None,
+                source_locator=locator,
                 excerpt_text=proposed_text.strip(),
                 regulatory_status=grounded_item.regulatory_status,
                 status_reason=grounded_item.status_reason,
                 applicable_edge_ids=grounded_item.applicable_edge_ids,
                 acting_document_ids=grounded_item.acting_document_ids,
             )
+
+            warnings.extend(chunk.metadata.get("extraction_warnings", []))
 
             if grounded_item.regulatory_status == RegulatoryStatus.UNRESOLVED:
                 warnings.append(

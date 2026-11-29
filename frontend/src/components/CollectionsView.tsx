@@ -10,6 +10,7 @@ import type {
   CollectionDocument,
 } from '../types/workspace';
 import type { GuestCollection, GuestDocument, GuestJob } from '../types/guest';
+import { useDocumentFormats } from '../hooks/useDocumentFormats';
 import {
   uploadCollectionDocument,
   fetchCollectionIngestionJobs,
@@ -112,6 +113,7 @@ export function CollectionsView({
 
   // Upload Form State
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const documentFormats = useDocumentFormats();
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadCircularNumber, setUploadCircularNumber] = useState('');
   const [isUploading, setIsUploading] = useState(false);
@@ -370,15 +372,15 @@ export function CollectionsView({
       return;
     }
 
-    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
-      setUploadError('Only PDF documents are supported for ingestion.');
+    if (!documentFormats.allows(file)) {
+      setUploadError(`Supported formats are ${documentFormats.label}.`);
       setUploadFile(null);
       return;
     }
 
     const maxSizeBytes = Math.min(10 * 1024 * 1024, guestSession?.quotas.max_upload_bytes ?? Infinity);
     if (file.size === 0 || file.size > maxSizeBytes) {
-      setUploadError(file.size === 0 ? 'Choose a PDF that is not empty.' : `File size exceeds the ${maxSizeBytes / (1024 * 1024)} MiB limit.`);
+      setUploadError(file.size === 0 ? 'Choose a document that is not empty.' : `File size exceeds the ${maxSizeBytes / (1024 * 1024)} MiB limit.`);
       setUploadFile(null);
       return;
     }
@@ -394,7 +396,7 @@ export function CollectionsView({
   const handleUploadSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!uploadFile) {
-      setUploadError('Please select a PDF document to upload.');
+      setUploadError('Choose a document to upload.');
       return;
     }
     if (!uploadTitle.trim()) {
@@ -420,10 +422,10 @@ export function CollectionsView({
     setUploadSuccess(null);
 
     try {
-      if (await uploadFile.slice(0, 5).text() !== '%PDF-') throw new Error('This file does not have a valid PDF header.');
+      if (documentFormats.isPdf(uploadFile) && await uploadFile.slice(0, 5).text() !== '%PDF-') throw new Error('This file does not have a valid PDF header.');
       if (isGuest && guestToken) {
         const res = await uploadGuestDocument(selectedColId, uploadFile, uploadTitle.trim(), guestToken);
-        setUploadSuccess(res.message.startsWith('Identical document') ? 'This PDF is already in the collection.'
+        setUploadSuccess(res.message.startsWith('Identical document') ? 'This document is already in the collection.'
           : 'Upload received. Indexing is queued. Progress updates automatically.');
         refreshGuestStatus();
       } else if (activeWorkspace && token) {
@@ -436,7 +438,7 @@ export function CollectionsView({
           token
         );
 
-        setUploadSuccess(res.is_duplicate_registration || res.status === 'duplicate' ? 'This PDF is already in the collection.'
+        setUploadSuccess(res.is_duplicate_registration || res.status === 'duplicate' ? 'This document is already in the collection.'
           : 'Upload received. Indexing is queued. Progress updates automatically.');
 
       }
@@ -601,7 +603,7 @@ export function CollectionsView({
             </h1>
             <p className="text-sm text-slate-300 mt-1 max-w-3xl leading-relaxed">
               Organize documents into dedicated collections across research papers, financial filings, technical
-              manuals, and regulatory policies. Upload PDFs and track ingestion status.
+              manuals, and regulatory policies. Upload {documentFormats.pdfOnly ? 'PDFs' : 'documents'} and track ingestion status.
             </p>
           </div>
 
@@ -625,7 +627,7 @@ export function CollectionsView({
             <span>Ephemeral Guest Sandbox</span>
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
-            {guestSession ? `${guestSession.quotas.max_collections} collection, ${guestSession.quotas.max_documents} PDFs and ${guestSession.quotas.max_upload_bytes / (1024 * 1024)} MiB total upload capacity.` : 'Guest upload limits apply.'}
+            {guestSession ? `${guestSession.quotas.max_collections} collection, ${guestSession.quotas.max_documents} ${documentFormats.pdfOnly ? 'PDFs' : 'documents'} and ${guestSession.quotas.max_upload_bytes / (1024 * 1024)} MiB total upload capacity.` : 'Guest upload limits apply.'}
             {' '}Access ends when the session expires or you end it. Physical cleanup may follow.
           </p>
         </div>
@@ -718,8 +720,8 @@ export function CollectionsView({
             ) : currentCollections.length === 0 ? (
               <div className="p-4 text-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-400">
                 {isGuest
-                  ? 'No guest collection yet. Create 1 temporary collection below to upload PDFs!'
-                  : 'No private collections yet in this workspace. Create one below to upload PDFs!'}
+                  ? 'No guest collection yet. Create one below to upload documents.'
+                  : 'No private collections yet in this workspace. Create one below to upload documents.'}
               </div>
             ) : (
               <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
@@ -979,7 +981,7 @@ export function CollectionsView({
             <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-4">
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                 <span>📄</span>
-                <span>Upload PDF Document</span>
+                <span>{documentFormats.pdfOnly ? 'Upload PDF Document' : 'Upload a document'}</span>
               </h3>
 
               <div role="alert" className={uploadError ? 'p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300' : 'sr-only'}>
@@ -999,20 +1001,18 @@ export function CollectionsView({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".pdf,application/pdf"
-                    aria-label="Choose PDF document"
+                    accept={documentFormats.accept}
                     onChange={event => selectFile(event.target.files?.[0])}
-                    className="sr-only"
-                    tabIndex={-1}
+                    hidden
                   />
-                  <button className="button button-outlined mb-2" type="button" disabled={isUploading} onClick={() => fileInputRef.current?.click()}>Choose PDF</button>
+                  <button className="button button-outlined mb-2" type="button" disabled={isUploading} onClick={() => fileInputRef.current?.click()}>{documentFormats.pdfOnly ? 'Choose PDF' : 'Choose document'}</button>
                   <p className="text-xs font-semibold text-slate-200">
-                    {uploadFile ? uploadFile.name : 'Or drop a PDF here'}
+                    {uploadFile ? uploadFile.name : 'Or drop a document here'}
                   </p>
                   <p className="text-[11px] text-slate-400 mt-1">
                     {uploadFile
                       ? `${(uploadFile.size / (1024 * 1024)).toFixed(2)} MB — Ready to upload`
-                      : 'PDF · 10 MiB maximum on the free profile'}
+                      : `${documentFormats.label} · 10 MiB maximum on the free profile`}
                   </p>
                 </div>
 
@@ -1049,7 +1049,7 @@ export function CollectionsView({
                   disabled={isUploading || !uploadFile || !selectedColId}
                   className="w-full py-2.5 bg-gradient-to-r from-teal-500 to-cyan-600 hover:from-teal-400 hover:to-cyan-500 disabled:opacity-50 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-teal-500/20 cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <span>{isUploading ? 'Uploading PDF...' : 'Upload PDF'}</span>
+                  <span>{isUploading ? 'Uploading…' : documentFormats.pdfOnly ? 'Upload PDF' : 'Upload document'}</span>
                 </button>
               </form>
             </div>
@@ -1105,7 +1105,7 @@ export function CollectionsView({
                         <div className="text-[11px] text-slate-400 mt-0.5">
                           {job.status === 'failed' && (
                             <span className="text-rose-400 block text-[10px] mt-0.5">
-                              Indexing failed. Check that the PDF opens and contains selectable text.
+                              {job.failure_message || 'Indexing failed. Check that the document opens and contains readable content.'}
                             </span>
                           )}
                         </div>
@@ -1206,10 +1206,10 @@ export function CollectionsView({
                         </span>
                         {!isGuest && (
                           <button
-                            onClick={() => handleDownloadDoc(doc.document_id || doc.id || '', `${doc.title}.pdf`)}
+                            onClick={() => handleDownloadDoc(doc.document_id || doc.id || '', `${doc.title}.${doc.format || 'pdf'}`)}
                             disabled={downloadingDocId === (doc.document_id || doc.id)}
                             className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded text-[11px] transition cursor-pointer border border-slate-700"
-                            title="Download stored PDF"
+                            title="Download original document"
                           >
                             {downloadingDocId === (doc.document_id || doc.id) ? '…' : <Icon name="download" size={16} />}
                           </button>
@@ -1264,7 +1264,7 @@ export function CollectionsView({
               </div>
             </div>
             <div className="p-3 bg-amber-950/40 border border-amber-800/60 rounded-lg text-xs text-amber-300">
-              This action permanently removes the stored PDF, extracted text, chunks, embeddings, and indices. The document will be immediately excluded from Ask AI retrieval.
+              This action permanently removes the stored document, extracted text, chunks, embeddings, and indices. The document will be immediately excluded from Ask AI retrieval.
             </div>
             {deleteDocError && (
               <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">

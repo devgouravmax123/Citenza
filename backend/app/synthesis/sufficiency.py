@@ -12,7 +12,10 @@ _NAMED_REFERENCE = re.compile(r"\b(?:[A-Za-z]+[a-z][A-Z][A-Za-z0-9]*|[A-Z][a-z]+
 _EXAMPLES = re.compile(r"\((?:\s*(?:e\.g\.|for example|such as)\s*,?).*?\)", re.I)
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+|\n{2,}")
 _NUM = r"(?:\d+(?:[.,]\d+)*|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
-_TIME = re.compile(rf"\b{_NUM}\s*(?:(?:business|working|calendar)\s+)?(?:milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b|\b(?:immediately|overnight|hourly|daily|weekly|monthly|quarterly|annually|next\s+(?:business\s+)?day|same\s+day)\b", re.I)
+_TIME_UNITS = r"milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?"
+_TIME = re.compile(rf"\b{_NUM}\s*(?:(?:business|working|calendar)\s+)?(?:{_TIME_UNITS})\b"
+                   rf"|\((?:{_TIME_UNITS})\)\s*:\s*{_NUM}\b"
+                   r"|\b(?:immediately|overnight|hourly|daily|weekly|monthly|quarterly|annually|next\s+(?:business\s+)?day|same\s+day)\b", re.I)
 _DATE = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}\b", re.I)
 _PERCENT = re.compile(rf"\b{_NUM}\s*(?:%|percent\b|percentage points?\b)", re.I)
 _NO_AMOUNT = re.compile(r"\b(?:no|without)\s+(?:charge|payment|fee|refund|compensation|limit)\b", re.I)

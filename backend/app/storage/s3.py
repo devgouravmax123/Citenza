@@ -23,6 +23,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError, BotoCoreError
 
+from app.core.document_formats import FORMATS, check_header, document_format, object_name
 from app.storage.base import (
     BaseStorageAdapter,
     PDF_MAGIC_BYTES,
@@ -196,7 +197,8 @@ class S3StorageAdapter(BaseStorageAdapter):
         ws_str = self.sanitize_identifier(str(workspace_id), "workspace_id")
         col_str = self.sanitize_identifier(collection_id, "collection_id")
         doc_str = self.sanitize_identifier(document_id, "document_id")
-        key = f"uploads/{ws_str}/{col_str}/{doc_str}.pdf"
+        kind, stored_name = document_format(doc_str), object_name(doc_str)
+        key = f"uploads/{ws_str}/{col_str}/{stored_name}"
 
         temp_file = tempfile.NamedTemporaryFile(prefix=f"s3_up_{doc_str}_", suffix=".pdf", delete=False)
         temp_path = Path(temp_file.name)
@@ -218,10 +220,10 @@ class S3StorageAdapter(BaseStorageAdapter):
                             f"({self.max_upload_bytes // (1024 * 1024)} MiB)."
                         )
                     if not header_checked:
-                        if len(chunk) < len(PDF_MAGIC_BYTES) or not chunk.startswith(PDF_MAGIC_BYTES):
-                            raise InvalidFileFormatError(
-                                "Invalid file signature: file does not begin with '%PDF-'. Only genuine PDF documents are supported."
-                            )
+                        try:
+                            check_header(kind, chunk)
+                        except ValueError as exc:
+                            raise InvalidFileFormatError(str(exc)) from exc
                         header_checked = True
                     hasher.update(chunk)
                     f_out.write(chunk)
@@ -237,10 +239,10 @@ class S3StorageAdapter(BaseStorageAdapter):
                     Bucket=self.bucket_name,
                     Key=key,
                     Body=f_in,
-                    ContentType="application/pdf",
+                    ContentType=FORMATS[kind],
                     Metadata={
                         "sha256": sha256,
-                        "original-filename": original_filename or f"{doc_str}.pdf",
+                        "original-filename": stored_name if kind != "pdf" else (original_filename or stored_name),
                     },
                 )
 

@@ -322,7 +322,7 @@ function AssistantMain() {
               response={response}
               selectedCollection={activeCollection}
               onRetry={lastSubmittedRequest ? handleRetry : undefined}
-              token={isAuthenticated ? token : null}
+              token={isAuthenticated ? token : guestToken}
               workspaceId={activeWorkspaceId}
             />
 

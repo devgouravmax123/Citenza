@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { keepDialogFocus } from './dialogKeyboard';
 import { useAuth } from '../context/AuthContext';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { useDocumentFormats } from '../hooks/useDocumentFormats';
 import type { WorkspaceRole, WorkspaceMember, CollectionIngestionJob, CollectionDocument } from '../types/workspace';
 import {
   fetchWorkspaceMembers,
@@ -25,6 +26,7 @@ export function WorkspaceManageModal({
   onClose,
   defaultTab = 'collections',
 }: WorkspaceManageModalProps) {
+  const documentFormats = useDocumentFormats();
   const { token, user } = useAuth();
   const {
     activeWorkspace,
@@ -305,15 +307,15 @@ export function WorkspaceManageModal({
     if (!token || !activeWorkspace || !selectedDocColId) return;
 
     if (!uploadFile) {
-      setUploadError('Please select a PDF document to upload.');
+      setUploadError('Choose a document to upload.');
       return;
     }
-    if (!uploadFile.name.toLowerCase().endsWith('.pdf')) {
-      setUploadError('Only PDF files (.pdf) are supported.');
+    if (!documentFormats.allows(uploadFile)) {
+      setUploadError(`Supported formats are ${documentFormats.label}.`);
       return;
     }
     if (uploadFile.size === 0 || uploadFile.size > 10 * 1024 * 1024) {
-      setUploadError(uploadFile.size === 0 ? 'Choose a PDF that is not empty.' : 'File size exceeds the 10 MiB limit.');
+      setUploadError(uploadFile.size === 0 ? 'Choose a document that is not empty.' : 'File size exceeds the 10 MiB limit.');
       return;
     }
 
@@ -322,7 +324,7 @@ export function WorkspaceManageModal({
     setUploadSuccess(null);
 
     try {
-      if (await uploadFile.slice(0, 5).text() !== '%PDF-') throw new Error('This file does not have a valid PDF header.');
+      if (documentFormats.isPdf(uploadFile) && await uploadFile.slice(0, 5).text() !== '%PDF-') throw new Error('This file does not have a valid PDF header.');
       const res = await uploadCollectionDocument(
         activeWorkspace.id,
         selectedDocColId,
@@ -331,7 +333,7 @@ export function WorkspaceManageModal({
         uploadCircularNumber.trim() || undefined,
         token
       );
-      setUploadSuccess(res.is_duplicate_registration || res.status === 'duplicate' ? 'This PDF is already in the collection.'
+      setUploadSuccess(res.is_duplicate_registration || res.status === 'duplicate' ? 'This document is already in the collection.'
         : 'Upload received. Indexing is queued for the scheduled worker.');
       setUploadFile(null);
       setUploadTitle('');
@@ -366,7 +368,7 @@ export function WorkspaceManageModal({
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${doc.title}.pdf`;
+      a.download = `${doc.title}.${doc.format || 'pdf'}`;
       document.body.appendChild(a);
       a.click();
       window.URL.revokeObjectURL(url);
@@ -667,7 +669,7 @@ export function WorkspaceManageModal({
                   {/* SECTION 1: Document Upload */}
                   <div className="p-4 bg-slate-950/90 border border-slate-800 rounded-xl flex flex-col gap-3">
                     <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                      Upload Document (PDF)
+                      {documentFormats.pdfOnly ? 'Upload Document (PDF)' : 'Upload a document'}
                     </h3>
 
                     {!canUpload ? (
@@ -720,7 +722,7 @@ export function WorkspaceManageModal({
                               <input
                                 ref={fileInputRef}
                                 type="file"
-                                accept=".pdf,application/pdf"
+                                accept={documentFormats.accept}
                                 required
                                 onChange={(e) => {
                                   if (e.target.files && e.target.files[0]) {
@@ -734,7 +736,7 @@ export function WorkspaceManageModal({
                                 }}
                                 className="text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-cyan-950 file:text-cyan-300 hover:file:bg-cyan-900 cursor-pointer"
                               />
-                              <p className="text-[10px] text-slate-500 mt-1">PDF · 10 MiB maximum on the free profile</p>
+                              <p className="text-[10px] text-slate-500 mt-1">{documentFormats.label} · 10 MiB maximum on the free profile</p>
                             </div>
 
                             <button
@@ -795,7 +797,7 @@ export function WorkspaceManageModal({
                             </div>
                             {job.status === 'failed' && (
                               <div className="text-[11px] text-rose-400 bg-rose-950/40 p-2 rounded border border-rose-900/60 mt-0.5 font-mono break-all">
-                                Indexing failed. Check that the PDF opens and contains selectable text.
+                                {job.failure_message || 'Indexing failed. Check that the document opens and contains readable content.'}
                               </div>
                             )}
                             <div className="flex items-center justify-between text-[10px] text-slate-500">
@@ -858,14 +860,14 @@ export function WorkspaceManageModal({
                                 onClick={() => handleDownloadDoc(doc)}
                                 disabled={downloadingDocId === doc.document_id}
                                 className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-cyan-300 text-[11px] font-medium transition cursor-pointer disabled:opacity-50 flex items-center gap-1"
-                                title="Download source PDF"
+                                title="Download original document"
                               >
                                 {downloadingDocId === doc.document_id ? (
                                   <span className="animate-spin">⏳</span>
                                 ) : (
                                   <span>📥</span>
                                 )}
-                                <span>PDF</span>
+                                <span>{(doc.format || 'pdf').toUpperCase()}</span>
                               </button>
                             </div>
                           </div>

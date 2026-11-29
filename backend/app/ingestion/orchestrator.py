@@ -27,7 +27,7 @@ import uuid
 import numpy as np
 
 from app.core.config import get_settings
-from app.schemas.document import DocumentRecord, PageContent, ChunkRecord
+from app.schemas.document import DocumentRecord, ChunkRecord
 from app.schemas.ingestion_job import (
     IngestionJobRecord,
     JobStatus,
@@ -47,6 +47,8 @@ from app.ingestion.downloader import (
 )
 from app.ingestion.extractor import PDFExtractor, compute_sha256
 from app.ingestion.chunker import TextChunker
+from app.core.document_formats import check_header, document_format, uses_structured_parser
+from app.ingestion.structured_document import DocumentReadError
 from app.retrieval.dense_embedder import DenseEmbedder, DEFAULT_MODEL_NAME
 from app.retrieval.publisher import IndexPublisher
 from app.storage import (
@@ -230,6 +232,29 @@ class IngestionOrchestrator:
             self.storage_adapter = get_storage_adapter(settings)
         self.publish_snapshots = publish_snapshots
 
+    def _parse_chunks(self, path, document_id, structured, update_stage):
+        update_stage(ProcessingStage.PARSING)
+        if structured:
+            from app.ingestion.structured_runner import extract_chunks
+
+            try:
+                chunks = extract_chunks(path, document_id, document_format(document_id))
+            except DocumentReadError as exc:
+                raise NonRetryableIngestionError(str(exc)) from exc
+            update_stage(ProcessingStage.CHUNKING)
+            return chunks
+        try:
+            pages = self.extractor.extract_pages(path)
+        except Exception as exc:
+            raise NonRetryableIngestionError(f"PDF extraction failed: {exc}") from exc
+        if not pages:
+            raise NonRetryableIngestionError("PDF has 0 readable pages")
+        update_stage(ProcessingStage.CHUNKING)
+        try:
+            return self.chunker.chunk_document(document_id, pages)
+        except Exception as exc:
+            raise NonRetryableIngestionError(f"Chunking failed: {exc}") from exc
+
     def process_job(
         self,
         job: IngestionJobRecord,
@@ -324,11 +349,12 @@ class IngestionOrchestrator:
                 or "data/uploads" in source_url
                 or (self.storage_adapter is not None and self.storage_adapter.exists(source_url))
             )
+            structured = source_url.startswith(("upload://", "s3://")) and uses_structured_parser(job.document_id or "")
+            kind = document_format(job.document_id or "") if structured else "pdf"
 
             if is_local_upload:
-                staging_dir = Path(tempfile.gettempdir()) / "citenza_ingestion_staging"
-                staging_dir.mkdir(parents=True, exist_ok=True)
-                downloaded_file = staging_dir / f"staged_{uuid.uuid4().hex[:12]}.pdf"
+                with tempfile.NamedTemporaryFile(prefix="citenza_staging_worker_", suffix=".pdf.staging", delete=False) as staged:
+                    downloaded_file = Path(staged.name)
 
                 try:
                     if self.storage_adapter is not None and (source_url.startswith("upload://") or source_url.startswith("s3://") or self.storage_adapter.exists(source_url)):
@@ -339,12 +365,10 @@ class IngestionOrchestrator:
                                 raise NonRetryableIngestionError(f"Uploaded source file exceeds maximum size limit ({file_size} bytes)")
 
                             with open(resolved_file, "rb") as f_chk:
-                                hdr = f_chk.read(5)
-                                if hdr != b"%PDF-":
-                                    raise NonRetryableIngestionError("Invalid file signature: uploaded source file is not a valid PDF")
+                                check_header(kind, f_chk.read(4096))
 
                             sha256 = compute_sha256(resolved_file)
-                            shutil.copy2(resolved_file, downloaded_file)
+                            shutil.copyfile(resolved_file, downloaded_file)
                     else:
                         clean_path = source_url.replace("file://", "").strip()
                         resolved_file = Path(clean_path).resolve()
@@ -356,12 +380,12 @@ class IngestionOrchestrator:
                             raise NonRetryableIngestionError(f"Uploaded source file exceeds maximum size limit ({file_size} bytes)")
 
                         with open(resolved_file, "rb") as f_chk:
-                            hdr = f_chk.read(5)
-                            if hdr != b"%PDF-":
-                                raise NonRetryableIngestionError("Invalid file signature: uploaded source file is not a valid PDF")
+                            check_header(kind, f_chk.read(4096))
 
                         sha256 = compute_sha256(resolved_file)
-                        shutil.copy2(resolved_file, downloaded_file)
+                        shutil.copyfile(resolved_file, downloaded_file)
+                except ValueError as exc:
+                    raise NonRetryableIngestionError(str(exc)) from exc
                 except StorageFileNotFoundError as e:
                     raise NonRetryableIngestionError(f"Uploaded source file not found or inaccessible: {source_url}") from e
                 except StorageError as e:
@@ -386,7 +410,7 @@ class IngestionOrchestrator:
 
             # Verify checksum on disk
             computed_sha = compute_sha256(downloaded_file)
-            if computed_sha != sha256:
+            if computed_sha != sha256 or (structured and job.sha256 and computed_sha != job.sha256):
                 raise NonRetryableIngestionError(
                     f"Checksum mismatch on downloaded file: expected {sha256}, got {computed_sha}"
                 )
@@ -400,22 +424,9 @@ class IngestionOrchestrator:
                 # Mark completed cleanly without creating duplicates or redundant work.
                 target_doc_id = job.document_id or existing_doc.document_id
                 if existing_doc.document_id == target_doc_id:
-                    # Reconstruct the expected chunks from the validated downloaded PDF
+                    # Reconstruct the expected chunks from the validated source
                     # to strictly verify that persisted chunk count matches the true expected chunk count.
-                    _update_stage(ProcessingStage.PARSING)
-                    try:
-                        pages: List[PageContent] = self.extractor.extract_pages(downloaded_file)
-                    except Exception as e:
-                        raise NonRetryableIngestionError(f"PDF extraction failed during crash recovery: {e}") from e
-
-                    if not pages:
-                        raise NonRetryableIngestionError("PDF has 0 readable pages during crash recovery")
-
-                    _update_stage(ProcessingStage.CHUNKING)
-                    try:
-                        expected_chunks: List[ChunkRecord] = self.chunker.chunk_document(target_doc_id, pages)
-                    except Exception as e:
-                        raise NonRetryableIngestionError(f"Chunking failed during crash recovery: {e}") from e
+                    expected_chunks = self._parse_chunks(downloaded_file, target_doc_id, structured, _update_stage)
 
                     expected_count = len(expected_chunks)
                     if expected_count == 0:
@@ -526,23 +537,9 @@ class IngestionOrchestrator:
                 doc_id = stem if stem and stem != "." else f"doc_{job_id.hex[:12]}"
 
             # Stage 3: Parsing
-            _update_stage(ProcessingStage.PARSING)
-            try:
-                pages: List[PageContent] = self.extractor.extract_pages(downloaded_file)
-            except Exception as e:
-                raise NonRetryableIngestionError(f"PDF extraction failed: {e}") from e
-
-            if not pages:
-                raise NonRetryableIngestionError("PDF has 0 readable pages")
-
-            # Stage 4: Chunking
-            _update_stage(ProcessingStage.CHUNKING)
-            try:
-                chunks: List[ChunkRecord] = self.chunker.chunk_document(doc_id, pages)
-                for c in chunks:
-                    c.collection_id = authoritative_collection
-            except Exception as e:
-                raise NonRetryableIngestionError(f"Chunking failed: {e}") from e
+            chunks = self._parse_chunks(downloaded_file, doc_id, structured, _update_stage)
+            for chunk in chunks:
+                chunk.collection_id = authoritative_collection
 
             if not chunks:
                 raise NonRetryableIngestionError("Document produced 0 text chunks")
@@ -749,7 +746,7 @@ class IngestionOrchestrator:
                 document_id=doc_id,
                 sha256=sha256,
                 chunks_count=len(chunks),
-                message=f"Successfully ingested {len(pages)} pages and {len(chunks)} chunks",
+                message=f"Successfully ingested {len(chunks)} chunks",
             )
 
         except StaleLeaseError as e:

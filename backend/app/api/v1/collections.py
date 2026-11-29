@@ -18,6 +18,7 @@ from sqlalchemy import func, text
 from pathlib import Path
 
 from app.services.erasure import reserve_upload, finish_upload, upload_digest, upload_key
+from app.core.document_formats import FORMATS, document_format, new_document_id, object_name, processing_failure, upload_format
 from app.services.ingestion_dispatch import has_due_ingestion, notify_ingestion
 from app.core.request_work import bounded_request
 from app.core.config import get_settings
@@ -345,6 +346,7 @@ def _to_job_status_response(job: IngestionJobModel, published_doc_ids: set) -> C
         is_terminal=job.status in ("completed", "failed", "duplicate"),
         is_published=is_published,
         error_message=err_msg,
+        failure_message=processing_failure(job.document_id or "", err_msg) if job.status == "failed" else None,
         attempt_count=job.attempt_count or 0,
         created_at=job.created_at,
         updated_at=job.heartbeat_at or job.started_at,
@@ -396,15 +398,13 @@ def upload_collection_document(
     db.refresh(col, with_for_update=True)
     # Validate file extension
     filename = file.filename or ""
-    if not filename.lower().endswith(".pdf"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only PDF documents (.pdf) are supported.",
-        )
-
-    # Persist uploaded file via storage adapter
     settings = get_settings()
-    _, digest = upload_digest(file.file, settings.max_upload_bytes)
+    structured = settings.document_processing == "structured_v1"
+    try:
+        kind = upload_format(filename, structured)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    _, digest = upload_digest(file.file, settings.max_upload_bytes, kind)
     # Deterministic duplicate check by SHA-256 within this collection
     existing_job = (
         db.query(IngestionJobModel)
@@ -431,7 +431,7 @@ def upload_collection_document(
         )
 
     storage_adapter = get_storage_adapter(settings)
-    doc_id = f"doc_{uuid.uuid4().hex}"
+    doc_id = new_document_id(kind, structured=structured)
     reserve_upload(db, col.workspace_id, col.id, doc_id)
 
     try:
@@ -664,6 +664,7 @@ def list_collection_documents(
             collection_id=d.collection_id,
             title=d.title,
             circular_number=d.circular_number,
+            format=document_format(d.id),
             is_published=d.id in published_ids,
             created_at=d.created_at,
         )
@@ -719,7 +720,7 @@ def download_collection_document(
 
     candidate_uri: Optional[str] = None
     # 1. Standard upload URI
-    std_uri = f"upload://{col.workspace_id}/{col.id}/{doc.id}.pdf"
+    std_uri = f"upload://{col.workspace_id}/{col.id}/{object_name(doc.id)}"
     if storage_adapter.exists(std_uri):
         candidate_uri = std_uri
     else:
@@ -761,11 +762,12 @@ def download_collection_document(
                     break
                 yield chunk
 
-    safe_filename = f"{doc.id}.pdf"
+    safe_filename = object_name(doc.id)
     return StreamingResponse(
         stream_generator(),
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'},
+        media_type=FORMATS[document_format(doc.id)],
+        headers={"Content-Disposition": f'attachment; filename="{safe_filename}"', "X-Content-Type-Options": "nosniff",
+                 "Cache-Control": "private, no-store"},
     )
 
 

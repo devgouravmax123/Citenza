@@ -110,6 +110,24 @@ jobs:
         with:
           path: .hf-models
           key: ${{ steps.model.outputs.cache-primary-key }}
+      - name: Ensure structured parser prerequisites are available
+        if: steps.queue.outputs.due == 'true' && vars.DOCUMENT_PROCESSING == 'structured_v1'
+        run: |
+          if ! python -c 'import ctypes; ctypes.CDLL("libseccomp.so.2")' ||
+             ! command -v tesseract >/dev/null || ! tesseract --list-langs 2>/dev/null | grep -qx eng; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libseccomp2 tesseract-ocr tesseract-ocr-eng
+          fi
+          tesseract --list-langs 2>/dev/null | grep -qx eng
+          python - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from app.ingestion.structured_runner import extract_chunks
+          with TemporaryDirectory() as directory:
+              probe = Path(directory) / "probe.txt"
+              probe.write_text("Structured ingestion isolation probe.", encoding="utf-8")
+              assert len(extract_chunks(probe, "worker_probe", "txt")) == 1
+          PY
       - name: Process one bounded batch
         if: steps.queue.outputs.due == 'true'
         env:

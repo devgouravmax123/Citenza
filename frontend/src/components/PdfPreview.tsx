@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { downloadCollectionDocumentBlob } from '../api/client';
+import { downloadCollectionDocumentBlob, downloadGuestSource } from '../api/client';
 import { Icon } from './Icon';
 
 type PdfPreviewProps = {
-  workspaceId: string;
+  workspaceId?: string | null;
   collectionId: string;
   documentId: string;
   token: string;
@@ -20,7 +20,10 @@ export default function PdfPreview({ workspaceId, collectionId, documentId, toke
     dialog?.showModal();
     const controller = new AbortController();
     let objectUrl: string | undefined;
-    downloadCollectionDocumentBlob(workspaceId, collectionId, documentId, token, controller.signal)
+    const download = workspaceId
+      ? downloadCollectionDocumentBlob(workspaceId, collectionId, documentId, token, controller.signal)
+      : downloadGuestSource(documentId, token, controller.signal);
+    download
       .then(async file => {
         if (await file.slice(0, 5).text() !== '%PDF-') throw new Error('Invalid PDF');
         if (!controller.signal.aborted) {

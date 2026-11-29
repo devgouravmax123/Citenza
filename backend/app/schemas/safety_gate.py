@@ -6,6 +6,7 @@ from typing import List, Optional, Dict, Any, Set
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 from app.schemas.grounding import RegulatoryStatus
+from app.schemas.source_locator import SourceLocator
 
 
 class AnswerDisposition(str, Enum):
@@ -61,8 +62,9 @@ class ValidatedExcerptItem(BaseModel):
     circular_number: Optional[str] = Field(None, description="Authoritative circular number")
     title: Optional[str] = Field(None, description="Official circular title")
     issue_date: Optional[str] = Field(None, description="Authoritative circular issue date")
-    page_start: int = Field(..., ge=1, description="Authoritative start page")
-    page_end: int = Field(..., ge=1, description="Authoritative end page")
+    page_start: Optional[int] = Field(..., ge=1, description="Authoritative start page for PDF")
+    page_end: Optional[int] = Field(..., ge=1, description="Authoritative end page for PDF")
+    source_locator: Optional[SourceLocator] = Field(default=None, exclude_if=lambda value: value is None)
     excerpt_text: str = Field(..., description="Verified verbatim excerpt text")
     regulatory_status: RegulatoryStatus = Field(..., description="Conservative regulatory status from graph resolver")
     status_reason: str = Field(..., description="Explicit rationale for regulatory status")

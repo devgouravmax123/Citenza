@@ -52,6 +52,7 @@ export interface GuestDocument {
   title: string;
   collection_id: string;
   source_uri?: string;
+  format?: string;
   file_size_bytes?: number;
   created_at: string;
   is_published: boolean;
@@ -66,6 +67,7 @@ export interface GuestJob {
   retry_count?: number;
   created_at: string;
   error_message?: string | null;
+  failure_message?: string | null;
 }
 
 export interface GuestUploadResponse {

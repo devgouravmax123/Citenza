@@ -41,6 +41,21 @@ export const API_BASE_URL: string = rawBaseUrl
 
 const DEFAULT_TIMEOUT_MS = 35000;
 
+export async function fetchDocumentFormats(signal: AbortSignal): Promise<string[]> {
+  const res = await fetch(API_BASE_URL + '/api/v1/document-formats', { signal });
+  if (!res.ok) return ['pdf'];
+  const data = await res.json();
+  const allowed = new Set(['pdf', 'txt', 'md', 'csv', 'docx', 'pptx', 'xlsx']);
+  return Array.isArray(data.formats) ? ['pdf', ...data.formats.filter((fmt: string) => fmt !== 'pdf' && allowed.has(fmt))] : ['pdf'];
+}
+
+export async function downloadGuestSource(documentId: string, token: string, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/guest/documents/${encodeURIComponent(documentId)}/download`,
+    { headers: buildHeaders(token), signal });
+  if (!response.ok) throw new Error('The original document is unavailable.');
+  return response.blob();
+}
+
 /**
  * Builds request headers, attaching Authorization Bearer header only when a valid token is provided.
  */

@@ -55,7 +55,8 @@ class SnapshotGeneration:
         self.compact_index = CompactIndex(bm25_index)
         self.neighbor_chunks = {
             (chunk.document_id, chunk.metadata['chunk_index']): chunk
-            for chunk in chunks if chunk.metadata.get('chunking_strategy') == 'structure_v2'
+            for chunk in chunks if (chunk.metadata.get('chunking_strategy') == 'structure_v2'
+                                    or chunk.metadata.get('extraction_schema') == 'structure_v1')
             and isinstance(chunk.metadata.get('chunk_index'), int)
         }
 

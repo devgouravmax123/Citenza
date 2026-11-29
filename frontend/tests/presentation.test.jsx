@@ -224,6 +224,14 @@ test('Citation links require the served document, chunk, page range and collecti
   assert.match(renderToStaticMarkup(React.createElement(ResultsPanel, { ...authorized, token: 'fixture', workspaceId: 'ws' })), /Preview cited page/);
 });
 
+test('Spreadsheet citations use cells without inventing page numbers', () => {
+  const locator = { format: 'xlsx', label: 'Retention · A2:B2', sheet: 'Retention', cells: 'A2:B2', method: 'structured_cells' };
+  const source = { ...baseExcerpt, source_locator: locator, page_start: null, page_end: null };
+  const html = renderToStaticMarkup(React.createElement(EvidenceCard, { excerpt: source, index: 0 }));
+  assert.match(html, /Retention · A2:B2/);
+  assert.doesNotMatch(html, /Page null|Page 1/);
+});
+
 test('7. EvidenceCard: clarifies unresolved currency without implying active law', () => {
   const html = renderToStaticMarkup(React.createElement(EvidenceCard, {
     excerpt: baseExcerpt,

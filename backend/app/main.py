@@ -6,6 +6,7 @@ import logging
 from secrets import compare_digest
 
 from app.core.config import Settings, get_settings
+from app.core.document_formats import FORMATS
 from app.retrieval.snapshot_store import SnapshotIntegrityError
 
 # Configure the 'app' logger hierarchy to emit INFO-level messages without altering third-party loggers
@@ -111,6 +112,11 @@ app.include_router(guest_router)
 def get_health() -> dict:
     """Liveness probe endpoint."""
     return {"status": "ok"}
+
+
+@app.get("/api/v1/document-formats")
+def document_formats():
+    return {"formats": list(FORMATS) if get_settings().document_processing == "structured_v1" else ["pdf"]}
 
 
 from fastapi import Depends

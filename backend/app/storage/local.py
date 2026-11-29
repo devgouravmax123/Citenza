@@ -23,6 +23,7 @@ import time
 from typing import BinaryIO, Generator, Optional, Union
 import uuid
 
+from app.core.document_formats import check_header, document_format, object_name
 from app.storage.base import (
     BaseStorageAdapter,
     PDF_MAGIC_BYTES,
@@ -118,18 +119,19 @@ class LocalStorageAdapter(BaseStorageAdapter):
         magic bytes, and calculating SHA-256 before atomically renaming to destination.
         """
         doc_str = self.sanitize_identifier(document_id, "document_id")
+        kind, stored_name = document_format(doc_str), object_name(doc_str)
         collection_dir = self.get_collection_dir(workspace_id, collection_id)
-        final_file_path = collection_dir / f"{doc_str}.pdf"
+        final_file_path = collection_dir / stored_name
         self._validate_path_containment(final_file_path)
 
         # Temporary file for atomic streaming write
-        temp_file_path = collection_dir / f".tmp_{doc_str}_{uuid.uuid4().hex[:8]}.pdf"
+        temp_file_path = collection_dir / f".tmp_{doc_str}_{uuid.uuid4().hex[:8]}.upload"
         hasher = hashlib.sha256()
         bytes_written = 0
         header_checked = False
 
         try:
-            with open(temp_file_path, "wb") as f_out:
+            with open(temp_file_path, "xb") as f_out:
                 while True:
                     chunk = stream.read(65536)
                     if not chunk:
@@ -144,10 +146,10 @@ class LocalStorageAdapter(BaseStorageAdapter):
 
                     # Validate PDF magic bytes on first chunk
                     if not header_checked:
-                        if len(chunk) < len(PDF_MAGIC_BYTES) or not chunk.startswith(PDF_MAGIC_BYTES):
-                            raise InvalidFileFormatError(
-                                "Invalid file signature: file does not begin with '%PDF-'. Only genuine PDF documents are supported."
-                            )
+                        try:
+                            check_header(kind, chunk)
+                        except ValueError as exc:
+                            raise InvalidFileFormatError(str(exc)) from exc
                         header_checked = True
 
                     hasher.update(chunk)
@@ -161,12 +163,12 @@ class LocalStorageAdapter(BaseStorageAdapter):
             # Atomically replace final file
             os.replace(temp_file_path, final_file_path)
             logger.info(
-                f"Persisted source PDF {doc_str} ({bytes_written} bytes, sha256={sha256[:12]}...) "
+                f"Persisted source document {doc_str} ({bytes_written} bytes, sha256={sha256[:12]}...) "
                 f"to {final_file_path}"
             )
 
             relative_path = str(final_file_path.relative_to(Path.cwd())) if final_file_path.is_relative_to(Path.cwd()) else str(final_file_path)
-            source_uri = f"upload://{self.sanitize_identifier(str(workspace_id))}/{self.sanitize_identifier(collection_id)}/{doc_str}.pdf"
+            source_uri = f"upload://{self.sanitize_identifier(str(workspace_id))}/{self.sanitize_identifier(collection_id)}/{stored_name}"
 
             return StorageSaveResult(
                 storage_path=relative_path.replace("\\", "/"),

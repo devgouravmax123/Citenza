@@ -33,7 +33,7 @@ class PDFExtractor:
             raise FileNotFoundError(f"PDF file not found: {pdf_path}")
 
         try:
-            import fitz  # PyMuPDF
+            import pymupdf as fitz
         except ImportError as err:
             raise RuntimeError(
                 "PyMuPDF ('fitz') is required for PDF text extraction but is not installed. "

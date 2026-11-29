@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import shutil
 from sqlalchemy import text
 from app.core.config import get_settings
+from app.core.document_formats import check_header, object_name
 from app.storage import BaseStorageAdapter, LocalStorageAdapter, S3StorageAdapter
 
 
@@ -18,16 +19,18 @@ def publication_lock(factory, collection_id):
         yield
 
 
-def upload_digest(stream, byte_limit):
+def upload_digest(stream, byte_limit, kind="pdf"):
     import hashlib
     from fastapi import HTTPException
     stream.seek(0, 2)
     size = stream.tell()
     stream.seek(0)
     if size > byte_limit:
-        raise HTTPException(413, "PDF exceeds upload limit.")
-    if stream.read(5) != b"%PDF-":
-        raise HTTPException(400, "Invalid PDF signature.")
+        raise HTTPException(413, "Document exceeds upload limit.")
+    try:
+        check_header(kind, stream.read(4096))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     stream.seek(0)
     digest = hashlib.file_digest(stream, "sha256").hexdigest()
     stream.seek(0)
@@ -59,7 +62,7 @@ def upload_reference(row):
     ws = BaseStorageAdapter.sanitize_identifier(row["workspace_id"])
     cid = BaseStorageAdapter.sanitize_identifier(row["collection_id"])
     did = row["document_id"]
-    suffix = BaseStorageAdapter.sanitize_identifier(did) + ".pdf" if did else ""
+    suffix = object_name(BaseStorageAdapter.sanitize_identifier(did)) if did else ""
     return f"upload://{ws}/{cid}/{suffix}"
 
 
@@ -129,7 +132,7 @@ def clean_one(factory):
                 expected = f"uploads/{row['workspace_id']}/{cid}/"
                 for ref in row["sources"]:
                     key = storage.resolve_key(ref) if isinstance(storage, S3StorageAdapter) else ref.replace("upload://", "uploads/", 1)
-                    if not key.startswith(expected) or (did and key != expected + did + ".pdf"):
+                    if not key.startswith(expected) or (did and key != expected + object_name(did)):
                         raise ValueError("Legacy source requires scoped reconciliation")
                 erase_source(storage, source, bool(did))
                 if isinstance(storage, S3StorageAdapter):

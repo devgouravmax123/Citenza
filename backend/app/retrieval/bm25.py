@@ -124,6 +124,11 @@ class BM25Index:
                       if doc.circular_number}
         for idx, chunk in enumerate(self.chunks):
             tokens = tokenize_text(chunk.text)
+            if chunk.metadata.get("extraction_schema") == "structure_v1":
+                heading = chunk.metadata.get("section_heading") or ""
+                locator = chunk.metadata.get("source_locator") or {}
+                label = locator.get("label", "") if chunk.metadata.get("element_type") in {"equation", "figure", "table"} else ""
+                tokens.extend(tokenize_text(f"{heading} {label}"))
             doc_len = len(tokens)
             self.doc_lengths.append(doc_len)
             total_len += doc_len

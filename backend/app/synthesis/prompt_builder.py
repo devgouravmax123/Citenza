@@ -137,6 +137,8 @@ def build_user_prompt(payload: SynthesisInput) -> str:
             page_info = f"Page {item.page_start}" if item.page_start else "Page unlisted"
             if item.page_start and item.page_end and item.page_end != item.page_start:
                 page_info += f"–{item.page_end}"
+            if item.source_locator:
+                page_info = "Source location " + json.dumps(item.source_locator.label, ensure_ascii=False)
             chunk_id = " ".join(item.chunk_id.split())
             doc_id = " ".join(item.document_id.split())
             title = " ".join((item.title or "").split())
@@ -158,6 +160,10 @@ def build_user_prompt(payload: SynthesisInput) -> str:
                     seen_doc_titles.add(doc_key)
 
             cleaned_text = clean_prompt_passage_text(item.text)
+            if item.source_locator and item.source_locator.method == "caption":
+                lines.append("Evidence method: caption text. Visual values and relationships require direct evidence.")
+            elif item.source_locator and item.source_locator.method == "ocr":
+                lines.append("Evidence method: OCR transcription. Treat uncertain characters and numbers cautiously.")
             lines.append(f"Passage Content (quoted JSON string): {json.dumps(cleaned_text, ensure_ascii=False)}")
 
     if payload.regulatory_warnings:

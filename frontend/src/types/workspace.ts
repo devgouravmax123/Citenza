@@ -85,6 +85,7 @@ export interface CollectionIngestionJob {
   stage: string;
   retry_count: number;
   error_message?: string | null;
+  failure_message?: string | null;
   created_at: string;
   completed_at?: string | null;
   is_published?: boolean;
@@ -102,6 +103,7 @@ export interface CollectionDocument {
   circular_number?: string | null;
   source_url?: string;
   source_uri?: string;
+  format?: string;
   file_size_bytes?: number;
   workspace_id?: string | null;
   collection_id?: string | null;

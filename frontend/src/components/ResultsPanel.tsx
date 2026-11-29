@@ -28,6 +28,7 @@ export function citationIndexes(claim: ClaimCitation, excerpts: ValidatedExcerpt
   return excerpts.flatMap((excerpt, index) => claim.citations?.some(citation =>
     citation.source_chunk_id === excerpt.source_chunk_id && citation.document_id === excerpt.document_id
     && citation.page_start === excerpt.page_start && citation.page_end === excerpt.page_end
+    && JSON.stringify(citation.source_locator ?? null) === JSON.stringify(excerpt.source_locator ?? null)
     && (!citation.collection_id || !excerpt.collection_id || citation.collection_id === excerpt.collection_id))
     ? [index] : []);
 }
@@ -69,7 +70,9 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
   const mock = Boolean(text?.includes('[MOCK SYNTHESIS') || response.synthesis_failure_reason?.includes('Mock offline mode'));
   const selected = excerpts[activeSource] ?? excerpts[0];
   const hasSources = excerpts.length > 0 || historical.length > 0;
-  const canPreview = Boolean(workspaceId && token && selectedCollection?.is_private);
+  const canPreview = (excerpt: ValidatedExcerptItem) => Boolean(
+    token && selectedCollection?.is_private && excerpt.page_start && (workspaceId || excerpt.source_locator?.format === 'pdf')
+    && (!excerpt.collection_id || excerpt.collection_id === selectedCollection.collection_id));
 
   function showSource(index: number) {
     setActiveSource(index);
@@ -129,17 +132,17 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
         <header><div><h2>Sources</h2><p>{excerpts.length} verified {excerpts.length === 1 ? 'excerpt' : 'excerpts'}</p></div><Icon name="source" /></header>
         {excerpts.length > 1 && <label className="source-selector">Selected source
           <select value={activeSource} onChange={event => setActiveSource(Number(event.target.value))}>
-            {excerpts.map((excerpt, index) => <option key={index} value={index}>{index + 1}. {excerpt.title || 'Source document'}, p. {excerpt.page_start}</option>)}
+            {excerpts.map((excerpt, index) => <option key={index} value={index}>{index + 1}. {excerpt.title || 'Source document'}, {excerpt.source_locator?.label || `Page ${excerpt.page_start ?? ''}`}</option>)}
           </select></label>}
         {selected && <EvidenceCard key={selected.excerpt_id || selected.source_chunk_id} excerpt={selected} index={activeSource}
-          onPreview={canPreview && (!selected.collection_id || selected.collection_id === selectedCollection?.collection_id) ? () => setPreview(selected) : undefined} />}
-        {selected && !canPreview && <p className="source-note">The cited passage is available here. This collection has no PDF preview through the app.</p>}
+          onPreview={canPreview(selected) ? () => setPreview(selected) : undefined} />}
+        {selected && !canPreview(selected) && !selected.source_locator && <p className="source-note">The cited passage is available here. This collection has no PDF preview through the app.</p>}
         {historical.length > 0 && <details className="historical-sources"><summary>Historical excerpts ({historical.length})</summary>
           {historical.map((excerpt, index) => <EvidenceCard key={excerpt.excerpt_id || index} excerpt={excerpt} index={index} isHistorical
-            onPreview={canPreview && (!excerpt.collection_id || excerpt.collection_id === selectedCollection?.collection_id) ? () => setPreview(excerpt) : undefined} />)}
+            onPreview={canPreview(excerpt) ? () => setPreview(excerpt) : undefined} />)}
         </details>}
       </aside>}
-      {preview && workspaceId && token && selectedCollection && <Suspense fallback={<p role="status">Opening PDF viewer…</p>}>
+      {preview && preview.page_start && token && selectedCollection && <Suspense fallback={<p role="status">Opening PDF viewer…</p>}>
         <PdfPreview key={preview.source_chunk_id} workspaceId={workspaceId} collectionId={selectedCollection.collection_id}
           documentId={preview.document_id} page={preview.page_start} title={preview.title || 'Source document'} token={token} onClose={() => setPreview(null)} />
       </Suspense>}

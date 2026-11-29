@@ -59,10 +59,10 @@ export const EvidenceCard = ({ excerpt, index, isHistorical = false, onPreview }
     desc: 'Status not recognized in registry.',
   };
 
-  const pageDisplay =
+  const pageDisplay = excerpt.source_locator?.label || (!excerpt.page_start ? 'Source excerpt' : (
     excerpt.page_start === excerpt.page_end
       ? `Page ${excerpt.page_start}`
-      : `Pages ${excerpt.page_start}–${excerpt.page_end}`;
+      : `Pages ${excerpt.page_start}–${excerpt.page_end}`));
 
   const isLong = excerpt.excerpt_text.length > TRUNCATION_CHAR_LIMIT;
   const displayedText = isLong && !isExpanded
@@ -78,6 +78,8 @@ export const EvidenceCard = ({ excerpt, index, isHistorical = false, onPreview }
       }`}
     >
       {onPreview && <button type="button" className="button button-outlined evidence-preview" onClick={onPreview}>Preview cited page</button>}
+      {excerpt.source_locator?.limitation && <p className="source-note">{excerpt.source_locator.limitation}
+        {excerpt.source_locator.method === 'ocr' && excerpt.source_locator.confidence != null && ` OCR confidence ${Math.round(excerpt.source_locator.confidence)}%.`}</p>}
       {/* Excerpt Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
         <div className="flex items-center gap-2 flex-wrap">

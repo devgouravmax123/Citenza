@@ -12,6 +12,7 @@ Defines:
 from enum import Enum
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field, ConfigDict, model_validator
+from app.schemas.source_locator import SourceLocator
 
 
 class SynthesisStatus(str, Enum):
@@ -40,6 +41,7 @@ class CitationProvenance(BaseModel):
     sha256: Optional[str] = Field(None, description="Document content checksum if present")
     page_start: Optional[int] = Field(None, ge=1, description="1-indexed start page in PDF if present")
     page_end: Optional[int] = Field(None, ge=1, description="1-indexed end page in PDF if present")
+    source_locator: Optional[SourceLocator] = Field(default=None, exclude_if=lambda value: value is None)
     provision_id: Optional[str] = Field(None, description="Mapped provision ID (e.g. PR.IP.S16) if present")
     regulatory_status: str = Field(
         ...,
@@ -91,6 +93,7 @@ class SynthesisEvidenceItem(BaseModel):
     text: str = Field(..., description="Verbatim passage text from retrieved chunk")
     page_start: Optional[int] = Field(None, ge=1, description="Starting 1-indexed page in PDF")
     page_end: Optional[int] = Field(None, ge=1, description="Ending 1-indexed page in PDF")
+    source_locator: Optional[SourceLocator] = Field(default=None, exclude_if=lambda value: value is None)
     circular_number: Optional[str] = Field(None, description="Official circular reference number")
     title: Optional[str] = Field(None, description="Official circular title")
     issue_date: Optional[str] = Field(None, description="Issue date in YYYY-MM-DD")

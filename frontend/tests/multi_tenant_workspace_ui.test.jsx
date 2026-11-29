@@ -908,7 +908,7 @@ test('21. WorkspaceManageModal: Documents & Ingestion tab renders upload and pip
   // Verify Documents tab and controls
   assert.match(modalSource, /Documents & Ingestion/, 'Renders Documents & Ingestion tab');
   assert.match(modalSource, /Upload Document \(PDF\)/, 'Renders PDF upload heading');
-  assert.match(modalSource, /PDF · 10 MiB maximum on the free profile/, 'Displays the hosted profile upload limit');
+  assert.match(modalSource, /documentFormats.label.*10 MiB maximum on the free profile/, 'Displays supported formats and the hosted upload limit');
   assert.match(modalSource, /Ingestion Pipeline Jobs/, 'Renders Ingestion Pipeline Jobs section');
   assert.match(modalSource, /Collection Documents/, 'Renders Collection Documents section');
   assert.match(modalSource, /renderJobStatusBadge/, 'Includes job status badge renderer');

@@ -11,12 +11,14 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Security, UploadFile, File, Form, Header, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.responses import StreamingResponse
 import jwt
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.services.erasure import reserve_upload, finish_upload, upload_digest, upload_key
 from app.services.ingestion_dispatch import has_due_ingestion, notify_ingestion
+from app.core.document_formats import FORMATS, document_format, new_document_id, object_name, processing_failure, upload_format, uses_structured_parser
 from app.core.request_work import bounded_request
 from app.core.config import Settings, get_settings
 from app.core.auth import decode_access_token
@@ -550,7 +552,13 @@ def upload_guest_document(
             raise HTTPException(401, "Guest session expired or revoked.")
         count, used_bytes = locked.documents_count, locked.bytes_uploaded
     guest_ws_id = get_guest_workspace_id(session_id)
-    upload_size, digest = upload_digest(file.file, quotas.max_upload_bytes)
+    filename = file.filename or ""
+    structured = settings.document_processing == "structured_v1"
+    try:
+        kind = ("pdf" if not structured and file.content_type == "application/pdf" else upload_format(filename, structured))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    upload_size, digest = upload_digest(file.file, quotas.max_upload_bytes, kind)
     if db is not None:
         owned_collection = db.query(CollectionModel).filter_by(id=collection_id, workspace_id=guest_ws_id).first()
         if owned_collection is None:
@@ -570,15 +578,8 @@ def upload_guest_document(
             detail=f"Guest quota reached: Guests can upload at most {quotas.max_documents} documents. Create a free account for unlimited document ingestion.",
         )
 
-    filename = file.filename or ""
-    if not filename.lower().endswith(".pdf") and file.content_type != "application/pdf":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only PDF documents are supported for ingestion.",
-        )
-
     storage_adapter = get_storage_adapter(settings)
-    doc_id = f"guest_doc_{uuid.uuid4().hex}"
+    doc_id = new_document_id(kind, guest=True, structured=structured)
     if db is not None:
         reserve_upload(db, guest_ws_id, collection_id, doc_id)
 
@@ -591,10 +592,10 @@ def upload_guest_document(
             original_filename=filename,
         )
     except Exception as e:
-        logger.error(f"Error saving guest upload: {e}")
+        logger.error("Error saving guest upload (%s)", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Failed to store guest upload: {str(e)}",
+            detail="Failed to store guest upload.",
         )
 
     doc_title = title.strip() if title and title.strip() else (filename or f"Document {doc_id}")
@@ -721,6 +722,7 @@ def list_guest_documents(
                     {
                         "id": d.id,
                         "title": d.title,
+                        "format": document_format(d.id),
                         "collection_id": d.collection_id,
                         "created_at": d.created_at.isoformat() if d.created_at else None,
                         "is_published": d.id in completed_doc_ids,
@@ -736,6 +738,36 @@ def list_guest_documents(
             logger.warning(f"Error listing guest documents from DB: {e}")
 
     return _memory_guest_documents.get(session_id, [])
+
+
+@router.get("/documents/{document_id}/download")
+def download_guest_source(
+    document_id: str,
+    auth_ctx: tuple[str, Dict[str, Any]] = Depends(get_guest_session_context),
+    db: Optional[Session] = Depends(get_db_session_optional),
+):
+    session_id, _ = auth_ctx
+    if db is None or not uses_structured_parser(document_id):
+        raise HTTPException(404, "Document source is unavailable.")
+    ws, collection = get_guest_workspace_id(session_id), get_guest_canonical_collection_id(session_id)
+    owned = db.query(RegulatoryDocumentModel.id).filter_by(
+        id=document_id, workspace_id=ws, collection_id=collection).first()
+    if not owned:
+        raise HTTPException(404, "Document source is unavailable.")
+    storage = get_storage_adapter(get_settings())
+    name = object_name(document_id)
+    uri = f"upload://{ws}/{collection}/{name}"
+    if not storage.exists(uri):
+        raise HTTPException(404, "Document source is unavailable.")
+
+    def body():
+        with storage.open_stream(uri) as stream:
+            while chunk := stream.read(65536):
+                yield chunk
+
+    return StreamingResponse(body(), media_type=FORMATS[document_format(document_id)],
+                             headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                      "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 @router.get(
@@ -771,6 +803,8 @@ def list_guest_jobs(
                         "status": j.status,
                         "stage": j.stage or "pending",
                         "retry_count": max(0, (j.attempt_count or 0) - 1),
+                        "failure_message": processing_failure(j.document_id or "", j.error_details.get("reason")
+                            if isinstance(j.error_details, dict) else None) if j.status == "failed" else None,
                         "created_at": j.created_at.isoformat() if j.created_at else None,
                         "error_message": (
                             j.error_details.get("reason")

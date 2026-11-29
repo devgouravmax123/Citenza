@@ -48,6 +48,7 @@ _QUANTITY = re.compile(
     r"(%|percent\b|percentage points?\b|days?\b|hours?\b|minutes?\b|milliseconds?\b|seconds?\b|"
     r"weeks?\b|months?\b|years?\b|rupees?\b|euros?\b|dollars?\b)", re.I,
 )
+_HEADER_QUANTITY = re.compile(r"\((milliseconds?|seconds?|minutes?|hours?|days?|weeks?|months?|years?)\)\s*:\s*(\d+(?:[.,]\d+)*)\b", re.I)
 
 
 def extract_keywords_from_claim(claim_text: str) -> List[str]:
@@ -90,7 +91,7 @@ def _quantities(text: str) -> set[tuple[str, str, str]]:
     return {
         (number, "percent" if unit == "%" else unit.rstrip("s"), "business" if qualifier == "working" else qualifier)
         for number, qualifier, unit in _QUANTITY.findall(text)
-    }
+    } | {(number, unit.casefold().rstrip("s"), "") for unit, number in _HEADER_QUANTITY.findall(text)}
 
 
 def _identifiers(text: str) -> set[str]:
@@ -348,6 +349,7 @@ def sanitize_and_validate_synthesis_output(
                 sha256=ev.sha256,
                 page_start=ev.page_start,
                 page_end=ev.page_end,
+                source_locator=ev.source_locator,
                 provision_id=ev.mapped_provisions[0] if ev.mapped_provisions else None,
                 regulatory_status=ev.regulatory_status,
                 collection_id=coll_id,
