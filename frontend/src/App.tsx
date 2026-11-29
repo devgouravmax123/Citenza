@@ -23,6 +23,7 @@ const CollectionsView = lazy(() => import('./components/CollectionsView').then(m
 const QueryHistoryView = lazy(() => import('./components/QueryHistoryView').then(module => ({ default: module.QueryHistoryView })));
 const WorkspaceSettingsView = lazy(() => import('./components/WorkspaceSettingsView').then(module => ({ default: module.WorkspaceSettingsView })));
 const SessionSettingsView = lazy(() => import('./components/SessionSettingsView').then(module => ({ default: module.SessionSettingsView })));
+const AdvancedResearch = lazy(() => import('./components/AdvancedResearch'));
 
 function AssistantMain() {
   const { token, isAuthenticated, isGuest, guestToken, refreshGuestStatus } = useAuth();
@@ -39,6 +40,17 @@ function AssistantMain() {
   const [response, setResponse] = useState<QueryResponse | null>(null);
   const [lastSubmittedRequest, setLastSubmittedRequest] = useState<QueryRequest | null>(null);
   const [composerVersion, setComposerVersion] = useState(0);
+  const [researchEnabled, setResearchEnabled] = useState(false);
+  const [showAdvancedResearch, setShowAdvancedResearch] = useState(false);
+  const researchToken = isAuthenticated ? token : guestToken;
+  useEffect(() => {
+    if (activeTab !== 'research' || !researchToken) return;
+    const controller = new AbortController();
+    import('./api/research').then(api => api.fetchResearchStatus(controller.signal))
+      .then(status => { if (!controller.signal.aborted) setResearchEnabled(status.enabled); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [activeTab, researchToken]);
 
   // Collections state
   const [publicCollections, setPublicCollections] = useState<CollectionSummary[]>([]);
@@ -293,8 +305,17 @@ function AssistantMain() {
               <span className="research-mark"><Icon name="search" size={23} /></span>
               <h1>Research your documents</h1>
               <p>Ask a question about the selected collection and follow citations back to the source.</p>
+              {researchEnabled && researchToken && <button className="button button-outlined" type="button"
+                aria-pressed={showAdvancedResearch}
+                onClick={() => { clearResearch(); setShowAdvancedResearch(!showAdvancedResearch); }}>
+                {showAdvancedResearch ? 'Back to questions' : 'Advanced research'}
+              </button>}
             </div>
 
+            {showAdvancedResearch && researchEnabled && researchToken ? <Suspense fallback={<p role="status">Opening research…</p>}>
+              <AdvancedResearch key={composerVersion} token={researchToken} workspaceId={activeWorkspaceId}
+                collectionId={selectedCollectionId} collections={combinedCollections} selectCollection={setSelectedCollectionId} />
+            </Suspense> : <>
             {/* Main Search and Configuration Form */}
             <QueryForm
               key={composerVersion}
@@ -325,6 +346,7 @@ function AssistantMain() {
               token={isAuthenticated ? token : guestToken}
               workspaceId={activeWorkspaceId}
             />
+            </>}
 
             {/* Mechanical vs Legal Technical Validation Explainer */}
             {activeCollection?.policy_type === 'sebi_cscrf_strict' && <div className="space-y-3"><DisclosureBanner selectedCollection={activeCollection} /><TechnicalInfoDrawer selectedCollection={activeCollection} /></div>}

@@ -97,6 +97,7 @@ from app.api.v1.collections import (
 )
 from app.api.v1.query_history import router as query_history_router
 from app.api.v1.guest import router as guest_router
+from app.api.v1.research import router as research_router
 
 app.include_router(query_router)
 app.include_router(admin_router)
@@ -106,6 +107,7 @@ app.include_router(workspace_collections_router)
 app.include_router(collections_router)
 app.include_router(query_history_router)
 app.include_router(guest_router)
+app.include_router(research_router)
 
 
 @app.get("/health")

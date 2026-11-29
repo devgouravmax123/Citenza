@@ -1,0 +1,1046 @@
+{
+  "development": [
+    {
+      "case": "multi_step",
+      "pass": true,
+      "expected_statuses": {
+        "source_excerpt": 4,
+        "direct_conflict": 1
+      },
+      "actual_statuses": {
+        "source_excerpt": 4,
+        "direct_conflict": 1
+      },
+      "coverage": [
+        4,
+        4
+      ],
+      "citations": 4,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 3.64,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "comparison_cells",
+      "pass": true,
+      "expected_statuses": {
+        "source_excerpt": 2,
+        "not_found": 2
+      },
+      "actual_statuses": {
+        "source_excerpt": 2,
+        "not_found": 2
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.78,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "supported",
+      "pass": true,
+      "expected_statuses": {
+        "supported": 1
+      },
+      "actual_statuses": {
+        "supported": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.62,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "contradicted",
+      "pass": true,
+      "expected_statuses": {
+        "contradicted": 1
+      },
+      "actual_statuses": {
+        "contradicted": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.56,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "conflicting",
+      "pass": true,
+      "expected_statuses": {
+        "conflicting": 1
+      },
+      "actual_statuses": {
+        "conflicting": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.59,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "compound",
+      "pass": true,
+      "expected_statuses": {
+        "supported": 1,
+        "insufficient": 1
+      },
+      "actual_statuses": {
+        "supported": 1,
+        "insufficient": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.64,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "wrong_entailment",
+      "pass": true,
+      "expected_statuses": {
+        "insufficient": 1
+      },
+      "actual_statuses": {
+        "insufficient": 1
+      },
+      "coverage": [
+        0,
+        0
+      ],
+      "citations": 0,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.33,
+      "status": "insufficient",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "equivalent_units",
+      "pass": true,
+      "expected_statuses": {
+        "supported": 1
+      },
+      "actual_statuses": {
+        "supported": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.31,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "same_value",
+      "pass": true,
+      "expected_statuses": {
+        "insufficient": 1
+      },
+      "actual_statuses": {
+        "insufficient": 1
+      },
+      "coverage": [
+        0,
+        0
+      ],
+      "citations": 0,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.34,
+      "status": "insufficient",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "unit_conflict",
+      "pass": true,
+      "expected_statuses": {
+        "incomparable": 1
+      },
+      "actual_statuses": {
+        "incomparable": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.4,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "scope_conflict",
+      "pass": true,
+      "expected_statuses": {
+        "different_scope": 1
+      },
+      "actual_statuses": {
+        "different_scope": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.34,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "temporal_difference",
+      "pass": true,
+      "expected_statuses": {
+        "apparent_conflict": 1
+      },
+      "actual_statuses": {
+        "apparent_conflict": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.35,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "direct_conflict",
+      "pass": true,
+      "expected_statuses": {
+        "direct_conflict": 1
+      },
+      "actual_statuses": {
+        "direct_conflict": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.35,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "condition_conflict",
+      "pass": true,
+      "expected_statuses": {
+        "apparent_conflict": 1
+      },
+      "actual_statuses": {
+        "apparent_conflict": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.38,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "superseded",
+      "pass": true,
+      "expected_statuses": {
+        "superseded": 1
+      },
+      "actual_statuses": {
+        "superseded": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.56,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "requirement",
+      "pass": true,
+      "expected_statuses": {
+        "contradicted": 1
+      },
+      "actual_statuses": {
+        "contradicted": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.44,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "version_diff",
+      "pass": true,
+      "expected_statuses": {
+        "modified": 1,
+        "removed": 1,
+        "added": 4
+      },
+      "actual_statuses": {
+        "modified": 1,
+        "removed": 1,
+        "added": 4
+      },
+      "coverage": [
+        4,
+        4
+      ],
+      "citations": 7,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.75,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "extract_values",
+      "pass": true,
+      "expected_statuses": {
+        "extracted": 1,
+        "not_found": 1
+      },
+      "actual_statuses": {
+        "extracted": 1,
+        "not_found": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.43,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "table_value",
+      "pass": true,
+      "expected_statuses": {
+        "extracted": 1
+      },
+      "actual_statuses": {
+        "extracted": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.46,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "gaps",
+      "pass": true,
+      "expected_statuses": {
+        "author_stated_gap": 1,
+        "corpus_gap": 1
+      },
+      "actual_statuses": {
+        "author_stated_gap": 1,
+        "corpus_gap": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.37,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "report",
+      "pass": true,
+      "expected_statuses": {
+        "source_excerpt": 2
+      },
+      "actual_statuses": {
+        "source_excerpt": 2
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.68,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "mathematics",
+      "pass": true,
+      "expected_statuses": {
+        "source_excerpt": 2,
+        "not_found": 2
+      },
+      "actual_statuses": {
+        "source_excerpt": 2,
+        "not_found": 2
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 1.24,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "injection",
+      "pass": true,
+      "expected_statuses": {
+        "insufficient": 1
+      },
+      "actual_statuses": {
+        "insufficient": 1
+      },
+      "coverage": [
+        0,
+        0
+      ],
+      "citations": 0,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.53,
+      "status": "insufficient",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "budget",
+      "pass": true,
+      "expected_statuses": {
+        "source_excerpt": 1
+      },
+      "actual_statuses": {
+        "source_excerpt": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.49,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    }
+  ],
+  "held_out": [
+    {
+      "case": "multi_step",
+      "pass": true,
+      "expected_statuses": {
+        "source_excerpt": 4,
+        "direct_conflict": 1
+      },
+      "actual_statuses": {
+        "source_excerpt": 4,
+        "direct_conflict": 1
+      },
+      "coverage": [
+        4,
+        4
+      ],
+      "citations": 4,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 1.46,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "comparison_cells",
+      "pass": true,
+      "expected_statuses": {
+        "source_excerpt": 2,
+        "not_found": 2
+      },
+      "actual_statuses": {
+        "source_excerpt": 2,
+        "not_found": 2
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.77,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "supported",
+      "pass": true,
+      "expected_statuses": {
+        "supported": 1
+      },
+      "actual_statuses": {
+        "supported": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.49,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "contradicted",
+      "pass": true,
+      "expected_statuses": {
+        "contradicted": 1
+      },
+      "actual_statuses": {
+        "contradicted": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.54,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "conflicting",
+      "pass": true,
+      "expected_statuses": {
+        "conflicting": 1
+      },
+      "actual_statuses": {
+        "conflicting": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.47,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "compound",
+      "pass": true,
+      "expected_statuses": {
+        "supported": 1,
+        "insufficient": 1
+      },
+      "actual_statuses": {
+        "supported": 1,
+        "insufficient": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.95,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "wrong_entailment",
+      "pass": true,
+      "expected_statuses": {
+        "insufficient": 1
+      },
+      "actual_statuses": {
+        "insufficient": 1
+      },
+      "coverage": [
+        0,
+        0
+      ],
+      "citations": 0,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.37,
+      "status": "insufficient",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "equivalent_units",
+      "pass": true,
+      "expected_statuses": {
+        "supported": 1
+      },
+      "actual_statuses": {
+        "supported": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.54,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "same_value",
+      "pass": true,
+      "expected_statuses": {
+        "insufficient": 1
+      },
+      "actual_statuses": {
+        "insufficient": 1
+      },
+      "coverage": [
+        0,
+        0
+      ],
+      "citations": 0,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.52,
+      "status": "insufficient",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "unit_conflict",
+      "pass": true,
+      "expected_statuses": {
+        "incomparable": 1
+      },
+      "actual_statuses": {
+        "incomparable": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.72,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "scope_conflict",
+      "pass": true,
+      "expected_statuses": {
+        "different_scope": 1
+      },
+      "actual_statuses": {
+        "different_scope": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.64,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "temporal_difference",
+      "pass": true,
+      "expected_statuses": {
+        "apparent_conflict": 1
+      },
+      "actual_statuses": {
+        "apparent_conflict": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.52,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "direct_conflict",
+      "pass": true,
+      "expected_statuses": {
+        "direct_conflict": 1
+      },
+      "actual_statuses": {
+        "direct_conflict": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.66,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "condition_conflict",
+      "pass": true,
+      "expected_statuses": {
+        "apparent_conflict": 1
+      },
+      "actual_statuses": {
+        "apparent_conflict": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.42,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "superseded",
+      "pass": true,
+      "expected_statuses": {
+        "superseded": 1
+      },
+      "actual_statuses": {
+        "superseded": 1
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.61,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "requirement",
+      "pass": true,
+      "expected_statuses": {
+        "contradicted": 1
+      },
+      "actual_statuses": {
+        "contradicted": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.28,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "version_diff",
+      "pass": true,
+      "expected_statuses": {
+        "modified": 1,
+        "removed": 1,
+        "added": 4
+      },
+      "actual_statuses": {
+        "modified": 1,
+        "removed": 1,
+        "added": 4
+      },
+      "coverage": [
+        4,
+        4
+      ],
+      "citations": 7,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 1.03,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "extract_values",
+      "pass": true,
+      "expected_statuses": {
+        "extracted": 1,
+        "not_found": 1
+      },
+      "actual_statuses": {
+        "extracted": 1,
+        "not_found": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.39,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "table_value",
+      "pass": true,
+      "expected_statuses": {
+        "extracted": 1
+      },
+      "actual_statuses": {
+        "extracted": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.25,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "gaps",
+      "pass": true,
+      "expected_statuses": {
+        "author_stated_gap": 1,
+        "corpus_gap": 1
+      },
+      "actual_statuses": {
+        "author_stated_gap": 1,
+        "corpus_gap": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.37,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "report",
+      "pass": true,
+      "expected_statuses": {
+        "source_excerpt": 2
+      },
+      "actual_statuses": {
+        "source_excerpt": 2
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.61,
+      "status": "complete",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "mathematics",
+      "pass": true,
+      "expected_statuses": {
+        "source_excerpt": 2,
+        "not_found": 2
+      },
+      "actual_statuses": {
+        "source_excerpt": 2,
+        "not_found": 2
+      },
+      "coverage": [
+        2,
+        2
+      ],
+      "citations": 2,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 1.1,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "injection",
+      "pass": true,
+      "expected_statuses": {
+        "insufficient": 1
+      },
+      "actual_statuses": {
+        "insufficient": 1
+      },
+      "coverage": [
+        0,
+        0
+      ],
+      "citations": 0,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.57,
+      "status": "insufficient",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    },
+    {
+      "case": "budget",
+      "pass": true,
+      "expected_statuses": {
+        "source_excerpt": 1
+      },
+      "actual_statuses": {
+        "source_excerpt": 1
+      },
+      "coverage": [
+        1,
+        1
+      ],
+      "citations": 1,
+      "valid_citations": true,
+      "extracted_values_correct": true,
+      "elapsed_ms": 0.63,
+      "status": "partial",
+      "provider_requests": 0,
+      "provider_tokens": 0
+    }
+  ]
+}

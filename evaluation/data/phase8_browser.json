@@ -1,0 +1,22 @@
+{
+  "passed": true,
+  "provider_requests": 0,
+  "guest_checks": [
+    "ordinary_question",
+    "deep_research",
+    "comparison_and_citation_navigation",
+    "claim_verification_and_abstention",
+    "direct_conflict",
+    "explicit_version_comparison",
+    "source_linked_extraction",
+    "corpus_bounded_gaps",
+    "markdown_report",
+    "cross_guest_denied",
+    "recoverable_research_error",
+    "guest_erasure_invalidates_reference"
+  ],
+  "authenticated_checks": [
+    "math_notation_and_context",
+    "member_workflow_and_document_revocation"
+  ]
+}

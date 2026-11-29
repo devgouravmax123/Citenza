@@ -276,6 +276,15 @@ button.source-number:hover { border-color: var(--accent); }
 .history-answer h4 { margin-bottom: 6px; color: var(--ink); font-size: .875rem; font-weight: 650; }
 .field-label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
 .field-label :is(input,textarea) { min-height: 40px; width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); }
+.phase8-research, .phase8-form, .phase8-source-list, .phase8-finding-content { display: grid; gap: 12px; }
+.phase8-form select { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); }
+.phase8-source-list { min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 12px; }
+.phase8-source-list legend { padding-inline: 6px; font-weight: 600; }
+.phase8-check, .phase8-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.phase8-step, .phase8-finding, .phase8-limits { margin-top: 14px; }
+.phase8-finding, .phase8-research blockquote { border-inline-start: 2px solid var(--line); padding-inline-start: 10px; }
+.phase8-limits { padding-inline-start: 20px; list-style: disc; }
+.phase8-research :is(blockquote, pre) { overflow-wrap: anywhere; white-space: pre-wrap; }
 .history-record { display: inline-block; text-align: left; font-weight: 650; min-height: 36px; }
 .history-record:hover { color: var(--accent); text-decoration: underline; }
 .management-view button { min-height: 32px; }
