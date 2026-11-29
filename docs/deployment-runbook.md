@@ -8,6 +8,8 @@ The API uses lexical retrieval to stay within the web service memory budget. Wor
 
 For upload-triggered ingestion, set `INGESTION_DISPATCH_REPOSITORY` to the deployment repository and store `INGESTION_DISPATCH_TOKEN` in Render. Use a fine-grained token restricted to that repository with Actions read/write and Metadata read. The API requests the existing serial workflow after committing an upload. Authorized progress requests can also wake it for due jobs. The API sends only the branch and worker input to GitHub. It allows up to eight manual runs per hour and 48 per day and coalesces requests while a run is waiting. Provider startup adds latency before indexing starts. Keep `ENABLE_SCHEDULED_WORKER=true` so the four-hour schedule recovers missed wake-ups, retries and pending deletions.
 
+Public Actions logs show step outcomes and exit codes. Use the restricted queue and erasure records for tenant-specific diagnostics.
+
 ## Configuration
 
 | Location | Required settings | Optional settings |

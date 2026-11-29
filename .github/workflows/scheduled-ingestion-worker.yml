@@ -52,7 +52,12 @@ jobs:
           DATABASE_URL: ${{ secrets.SWEEPER_DATABASE_URL }}
         run: |
           test -n "$DATABASE_URL" || { echo '::error::SWEEPER_DATABASE_URL is required'; exit 1; }
-          timeout --kill-after=5s 40s python -m app.services.guest_service --batch-limit 25
+          result=0
+          timeout --kill-after=5s 40s python -m app.services.guest_service --batch-limit 25 >/dev/null 2>&1 || result=$?
+          if [ "$result" -ne 0 ]; then
+            echo "::error::Guest sweeper failed (exit $result)."
+            exit "$result"
+          fi
       - name: Check due work with the worker identity
         if: inputs.prepare_model != true
         id: queue
@@ -66,11 +71,11 @@ jobs:
           S3_REGION_NAME: ${{ secrets.S3_REGION_NAME }}
         run: |
           result=0
-          timeout --kill-after=5s 25s python -m app.ingestion.worker --check-work || result=$?
+          timeout --kill-after=5s 25s python -m app.ingestion.worker --check-work >/dev/null 2>&1 || result=$?
           case "$result" in
             0) echo 'due=false' >> "$GITHUB_OUTPUT" ;;
             10) echo 'due=true' >> "$GITHUB_OUTPUT" ;;
-            *) exit "$result" ;;
+            *) echo "::error::Durable queue check failed (exit $result)."; exit "$result" ;;
           esac
       - uses: actions/cache/restore@v4
         id: model
@@ -116,4 +121,10 @@ jobs:
           S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
           S3_REGION_NAME: ${{ secrets.S3_REGION_NAME }}
         run: |
-          timeout --kill-after=10s 300s python -m app.ingestion.worker --exit-when-idle --max-jobs 5 --timeout-seconds 250
+          # This public workflow must keep tenant-specific diagnostics in the restricted database.
+          result=0
+          timeout --kill-after=10s 300s python -m app.ingestion.worker --exit-when-idle --max-jobs 5 --timeout-seconds 250 >/dev/null 2>&1 || result=$?
+          if [ "$result" -ne 0 ]; then
+            echo "::error::Ingestion worker failed (exit $result)."
+            exit "$result"
+          fi
