@@ -130,7 +130,9 @@ class S3StorageAdapter(BaseStorageAdapter):
         client_config = Config(
             signature_version="s3v4",
             s3={"addressing_style": "virtual" if not self.endpoint_url else "path"},
-            retries={"max_attempts": 3, "mode": "standard"},
+            connect_timeout=4,
+            read_timeout=12,
+            retries={"total_max_attempts": 3, "mode": "standard"},
         )
         client_kwargs: dict[str, Any] = {
             "service_name": "s3",
@@ -334,6 +336,32 @@ class S3StorageAdapter(BaseStorageAdapter):
             logger.warning(f"Failed to delete S3 object '{file_path_or_uri}': {e}")
             return False
 
+    def erase_versions(self, source: str, *, exact: bool) -> None:
+        """Remove and verify all versions, including markers; permission failures require retry."""
+        key = self.resolve_key(source)
+        if not key or (not exact and not key.endswith("/")):
+            raise StorageError("An explicit cleanup namespace is required")
+        def versions():
+            for page in self.client.get_paginator("list_object_versions").paginate(
+                Bucket=self.bucket_name, Prefix=key
+            ):
+                for entry in page.get("Versions", []) + page.get("DeleteMarkers", []):
+                    if entry["Key"] == key or (not exact and entry["Key"].startswith(key)):
+                        yield {"Key": entry["Key"], "VersionId": entry["VersionId"]}
+        # Finish enumeration before changing pagination state.
+        pending = list(versions())
+        for index in range(0, len(pending), 1000):
+            batch = pending[index:index + 1000]
+            result = self.client.delete_objects(Bucket=self.bucket_name, Delete={"Objects": batch})
+            if result.get("Errors"):
+                raise StorageError("Version erasure incomplete")
+        if next(versions(), None) is not None:
+            raise StorageError("Version erasure could not be verified")
+        for page in self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket_name, Prefix=key):
+            if any(entry["Key"] == key or (not exact and entry["Key"].startswith(key))
+                   for entry in page.get("Contents", [])):
+                raise StorageError("Current object removal could not be verified")
+
     def delete_prefix(self, prefix: str) -> int:
         """
         Safely deletes all objects in the bucket whose key matches the given prefix.
@@ -360,11 +388,14 @@ class S3StorageAdapter(BaseStorageAdapter):
                 delete_keys = [{"Key": item["Key"]} for item in items]
                 for i in range(0, len(delete_keys), 1000):
                     batch = delete_keys[i : i + 1000]
-                    self.client.delete_objects(
+                    result = self.client.delete_objects(
                         Bucket=self.bucket_name,
-                        Delete={"Objects": batch, "Quiet": True},
+                        Delete={"Objects": batch, "Quiet": False},
                     )
-                    deleted_count += len(batch)
+                    confirmed = {item["Key"] for item in result.get("Deleted", [])}
+                    if result.get("Errors") or confirmed != {item["Key"] for item in batch}:
+                        raise StorageError("Object store did not confirm the entire cleanup batch.")
+                    deleted_count += len(confirmed)
             logger.info(f"Deleted {deleted_count} S3 object(s) with prefix '{clean_prefix}'")
             return deleted_count
         except Exception as e:

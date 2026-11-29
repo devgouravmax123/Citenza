@@ -1,0 +1,12 @@
+{
+  "collection_id": "general_synthetic",
+  "model_name": "BAAI/bge-small-en-v1.5",
+  "embedding_dim": 384,
+  "num_chunks": 3,
+  "chunk_ids": [
+    "acme_infra_handbook_p1_0",
+    "acme_product_spec_p1_0",
+    "acme_security_policy_p1_0"
+  ],
+  "fingerprint": "928a79baae49bce5370aa30fcb72386e4b72f2d615898876d4de5e774018d564"
+}

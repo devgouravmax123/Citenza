@@ -1,0 +1,175 @@
+action	path	category
+exclude	.agents/skills/	local Neon skill installation (directory prefix)
+exclude	.codex/config.toml	local agent MCP configuration
+stage	.dockerignore	deployment configuration or repository hygiene
+stage	.env.prod.example	deployment configuration or repository hygiene
+stage	.gitattributes	benchmark fixture byte preservation
+stage	.github/workflows/scheduled-ingestion-worker.yml	deployment configuration or repository hygiene
+stage	.gitignore	deployment configuration or repository hygiene
+stage	.python-version	dependency manifest, lock or runtime version
+exclude	.vscode/settings.json	pre-existing editor settings
+stage	Dockerfile.demo	deployment configuration or repository hygiene
+stage	backend/.python-version	dependency manifest, lock or runtime version
+stage	backend/alembic/versions/0013_private_erasure.py	database migration
+stage	backend/alembic/versions/0014_consumer_status.py	database migration
+stage	backend/app/api/deps.py	application source
+stage	backend/app/api/v1/admin.py	application source
+stage	backend/app/api/v1/collections.py	application source
+stage	backend/app/api/v1/guest.py	application source
+stage	backend/app/api/v1/query.py	application source
+stage	backend/app/core/config.py	application source
+stage	backend/app/core/request_work.py	application source
+stage	backend/app/ingestion/chunker.py	application source
+stage	backend/app/ingestion/cli.py	application source
+stage	backend/app/ingestion/extractor.py	application source
+stage	backend/app/ingestion/orchestrator.py	application source
+stage	backend/app/ingestion/service.py	application source
+stage	backend/app/ingestion/worker.py	application source
+stage	backend/app/main.py	application source
+stage	backend/app/persistence/file_repo.py	application source
+stage	backend/app/persistence/importer.py	corpus import workspace and collection integrity
+stage	backend/app/persistence/interfaces.py	application source
+stage	backend/app/persistence/postgres.py	application source
+stage	backend/app/retrieval/bm25.py	application source
+stage	backend/app/retrieval/dense_embedder.py	application source
+stage	backend/app/retrieval/publisher.py	application source
+stage	backend/app/retrieval/service.py	application source
+stage	backend/app/retrieval/snapshot_store.py	application source
+stage	backend/app/retrieval/tokenizer.py	application source
+stage	backend/app/schemas/retrieval.py	application source
+stage	backend/app/schemas/workspace.py	application source
+stage	backend/app/services/erasure.py	application source
+stage	backend/app/services/guest_service.py	application source
+stage	backend/app/services/operations.py	application source
+stage	backend/app/services/readiness.py	application source
+stage	backend/app/storage/s3.py	application source
+stage	backend/app/synthesis/groq_provider.py	application source
+stage	backend/app/synthesis/prompt_builder.py	application source
+stage	backend/app/synthesis/service.py	application source
+stage	backend/app/synthesis/sufficiency.py	application source
+stage	backend/app/synthesis/verifier.py	application source
+stage	backend/requirements-api.lock	dependency manifest, lock or runtime version
+stage	backend/requirements-demo.txt	dependency manifest, lock or runtime version
+stage	backend/requirements-worker.in	dependency manifest, lock or runtime version
+stage	backend/requirements-worker.lock	dependency manifest, lock or runtime version
+stage	backend/requirements.txt	dependency manifest, lock or runtime version
+stage	backend/tests/conftest.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_answer_reliability.py	required test or fixture
+stage	backend/tests/test_auth_api.py	required test or fixture
+stage	backend/tests/test_collection_ingestion_api.py	required test or fixture
+stage	backend/tests/test_dense_retrieval.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_document_and_collection_deletion.py	required test or fixture
+stage	backend/tests/test_durable_snapshot_publication.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_free_tier_profile.py	required test or fixture
+stage	backend/tests/test_free_tier_restart.py	required test or fixture
+stage	backend/tests/test_groq_synthesis.py	required test or fixture
+stage	backend/tests/test_integration.py	required test or fixture
+stage	backend/tests/test_lexical_demo_mode.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_migration_0006_schema.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_multi_tenant_query_authorization.py	required test or fixture
+stage	backend/tests/test_persistence_models.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_persistence_parity.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_phase3_quality.py	required test or fixture
+stage	backend/tests/test_postgres_e2e_query.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_postgres_live_integration.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_private_document_ingestion.py	required test or fixture
+stage	backend/tests/test_private_document_qa_repair.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_private_erasure.py	required test or fixture
+stage	backend/tests/test_query_api.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_query_history_api.py	required test or fixture
+stage	backend/tests/test_response_contract.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_retrieval.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_safe_evaluation_output.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_stage_d_dataset_adapter.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_staging_deployment_config.py	required test or fixture
+stage	backend/tests/test_synthesis_adversarial.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_tenant_isolation_matrix.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_unsupported_query_safety_e2e.py	backend regression coverage or shared test fixture
+stage	backend/tests/test_worker_lifecycle_integration.py	required test or fixture
+stage	backend/tests/test_worker_role_security_verification.py	isolated restricted worker integration coverage
+stage	backend/tests/test_workspace_and_collection_api.py	required test or fixture
+stage	data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/dense_index.npy	checksum-pinned public or synthetic benchmark fixture
+stage	data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/dense_index_meta.json	checksum-pinned public or synthetic benchmark fixture
+stage	data/indexes/general_synthetic/snapshots/snap_20261022_062310_395f75/dense_index.npy	checksum-pinned public or synthetic benchmark fixture
+stage	data/indexes/general_synthetic/snapshots/snap_20261022_062310_395f75/dense_index_meta.json	checksum-pinned public or synthetic benchmark fixture
+stage	docs/architecture.md	documentation and review worksheet
+stage	docs/backend-regression-closure.md	release verification and failure-resolution matrix
+stage	docs/deployment-runbook.md	documentation and review worksheet
+stage	docs/evaluation.md	documentation and review worksheet
+stage	docs/phase3b-review.csv	documentation and review worksheet
+stage	docs/release-manifest.tsv	documentation and review worksheet
+stage	docs/release-qualification.md	provider preflight and release qualification
+exclude	evaluation/data/diagnostic_broader_general_evaluation_dataset.json	generated evaluation output
+exclude	evaluation/data/diagnostic_eval_corrected_harness.json	generated evaluation output
+exclude	evaluation/data/diagnostic_stage_d_benchmark_20261103_134159.json	generated evaluation output
+exclude	evaluation/data/diagnostic_stage_d_benchmark_20261104_233740.json	generated evaluation output
+exclude	evaluation/data/general_live_smoke_test_results.json	generated evaluation output
+stage	evaluation/data/phase3_generalization.json	required test or fixture
+stage	evaluation/phase3_quality.py	reproducible release evaluation
+stage	evaluation/phase3b_live.py	reproducible release evaluation
+stage	evaluation/review_worksheet.py	reproducible release evaluation
+exclude	evaluation/run_live_smoke_test.py	optional superseded live evaluation helper
+stage	evaluation/sebi_pin.py	reproducible release evaluation
+stage	evaluation/stage_d_benchmark.py	reproducible release evaluation
+stage	evaluation/stage_d_dataset.py	reproducible release evaluation
+stage	frontend/.env.prod.example	deployment configuration or repository hygiene
+stage	frontend/package-lock.json	dependency manifest, lock or runtime version
+stage	frontend/package.json	dependency manifest, lock or runtime version
+stage	frontend/src/App.tsx	application source
+stage	frontend/src/api/client.ts	application source
+stage	frontend/src/components/AuthModal.tsx	application source
+stage	frontend/src/components/CollectionsView.tsx	application source
+stage	frontend/src/components/DashboardView.tsx	application source
+stage	frontend/src/components/EvidenceCard.tsx	application source
+stage	frontend/src/components/Header.tsx	application source
+stage	frontend/src/components/Icon.tsx	application source
+stage	frontend/src/components/LandingPage.tsx	application source
+stage	frontend/src/components/PdfPreview.tsx	application source
+stage	frontend/src/components/QueryForm.tsx	application source
+stage	frontend/src/components/QueryHistoryDrawer.tsx	application source
+stage	frontend/src/components/QueryHistoryView.tsx	application source
+stage	frontend/src/components/ResearchText.tsx	application source
+stage	frontend/src/components/ResultsPanel.tsx	application source
+stage	frontend/src/components/SessionSettingsView.tsx	application source
+stage	frontend/src/components/ThemeToggle.tsx	application source
+stage	frontend/src/components/UserNav.tsx	application source
+stage	frontend/src/components/WorkspaceManageModal.tsx	application source
+stage	frontend/src/components/WorkspaceSelector.tsx	application source
+stage	frontend/src/components/dialogKeyboard.ts	application source
+stage	frontend/src/context/AuthContext.tsx	application source
+stage	frontend/src/context/WorkspaceContext.tsx	application source
+stage	frontend/src/index.css	application source
+stage	frontend/src/main.tsx	application source
+stage	frontend/src/types/query.ts	application source
+stage	frontend/tests/collection_selector.test.jsx	required test or fixture
+stage	frontend/tests/firebase_auth_and_landing.test.jsx	required test or fixture
+stage	frontend/tests/guest_mode_and_landing.test.jsx	required test or fixture
+stage	frontend/tests/multi_tenant_workspace_ui.test.jsx	required test or fixture
+stage	frontend/tests/platform_navigation_views.test.jsx	required test or fixture
+stage	frontend/tests/presentation.test.jsx	required test or fixture
+stage	frontend/vercel.json	deployment configuration or repository hygiene
+stage	frontend/vite.config.ts	deployment configuration or repository hygiene
+stage	render.yaml	deployment configuration or repository hygiene
+stage	requirements.txt	dependency manifest, lock or runtime version
+stage	scripts/bootstrap_neon_roles.sql	deployment configuration or repository hygiene
+exclude	skills-lock.json	local agent skill installation record
+exclude	scripts/check_vercel.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/migrate_production_0010.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/migrate_production_0011.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/preflight_migration_0011.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/probe_deployments.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/provision_and_test_api_role.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/run_disposable_bootstrap.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/smoke_test_worker.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/test_b2_storage_preflight.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/test_e2e_ingestion_live.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/test_postgres_query_live.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/test_postgres_storage_live.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/test_tenant_isolation_live.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/verify_live_deployments.py	optional operator or local verification helper outside the release procedure
+exclude	scripts/verify_live_production_modal.mjs	optional operator or local verification helper outside the release procedure
+exclude	scripts/verify_modal_viewports.mjs	optional operator or local verification helper outside the release procedure
+exclude	scripts/verify_production_modal_clean.mjs	optional operator or local verification helper outside the release procedure
+exclude	scripts/wait_for_vercel.py	optional operator or local verification helper outside the release procedure
+exclude	uv.lock	unused generated empty uv project lock
+stage	vercel.json	deployment configuration or repository hygiene

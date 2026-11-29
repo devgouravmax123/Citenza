@@ -1,4 +1,7 @@
-import { useState, useEffect, useRef, type FormEvent } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon } from './Icon';
+import { keepDialogFocus } from './dialogKeyboard';
 import { useAuth } from '../context/AuthContext';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type {
@@ -12,20 +15,60 @@ import {
   fetchCollectionIngestionJobs,
   fetchCollectionDocuments,
   downloadCollectionDocumentBlob,
+  deleteCollectionDocument,
+  fetchCleanupStatus,
   createGuestCollection,
   fetchGuestCollections,
   uploadGuestDocument,
   fetchGuestDocuments,
   fetchGuestJobs,
+  updateCollectionMetadata,
 } from '../api/client';
 
+function DeletionDialog({ titleId, busy, dismiss, children }: {
+  titleId: string;
+  busy: boolean;
+  dismiss: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    const opener = document.activeElement;
+    element.showModal();
+    return () => {
+      element.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      onKeyDown={keepDialogFocus}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) dismiss();
+      }}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-200 shadow-2xl backdrop:bg-black/75"
+    >
+      <div className="space-y-4">{children}</div>
+    </dialog>
+  );
+}
+
 interface CollectionsViewProps {
+  onPrivateDataRevoked?: () => void;
+  onGuestCollectionsChanged?: () => void;
   onNavigateToResearch: (collectionId: string) => void;
   onOpenAuthModal?: (mode: 'login' | 'signup') => void;
 }
 
 export function CollectionsView({
   onNavigateToResearch,
+  onPrivateDataRevoked,
+  onGuestCollectionsChanged,
   onOpenAuthModal,
 }: CollectionsViewProps) {
   const { token, isAuthenticated, isGuest, guestToken, guestSession, refreshGuestStatus } = useAuth();
@@ -33,6 +76,8 @@ export function CollectionsView({
     activeWorkspace,
     workspaceCollections,
     createNewCollection,
+    deleteExistingCollection,
+    refreshCollections,
     isCollectionsLoading: isWsColsLoading,
   } = useWorkspace();
 
@@ -51,6 +96,10 @@ export function CollectionsView({
 
   // Selected collection for documents / jobs
   const [selectedColId, setSelectedColId] = useState<string>('');
+  const [edit, setEdit] = useState<{ id: string; name: string; description: string } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [editError, setEditError] = useState('');
+  const [documentFilter, setDocumentFilter] = useState('');
 
   // Documents & Jobs State
   const [jobs, setJobs] = useState<CollectionIngestionJob[]>([]);
@@ -69,7 +118,25 @@ export function CollectionsView({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
+  const downloadRequest = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    setDownloadingDocId(null);
+    return () => downloadRequest.current?.abort();
+  }, [activeWorkspace?.id, selectedColId, token]);
+
+  // Document Deletion Modal State (Phase 1)
+  const [documentToDelete, setDocumentToDelete] = useState<CollectionDocument | null>(null);
+  const [isDeletingDoc, setIsDeletingDoc] = useState(false);
+  const [deleteDocError, setDeleteDocError] = useState<string | null>(null);
+  const [deleteDocSuccess, setDeleteDocSuccess] = useState<string | null>(null);
+
+  // Collection Deletion Modal State (Phase 2)
+  const [collectionToDelete, setCollectionToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [typedCollectionConfirmName, setTypedCollectionConfirmName] = useState('');
+  const [isDeletingCol, setIsDeletingCol] = useState(false);
+  const [deleteColError, setDeleteColError] = useState<string | null>(null);
+  const [deleteColSuccess, setDeleteColSuccess] = useState<string | null>(null);
 
   // Available collections list (registered or guest)
   const currentCollections = isGuest
@@ -83,8 +150,36 @@ export function CollectionsView({
 
   const userRole: WorkspaceRole = isGuest
     ? 'admin'
-    : activeWorkspace?.current_user_role || 'member';
+    : activeWorkspace?.current_user_role || 'viewer';
   const canUpload = isGuest ? true : (userRole === 'owner' || userRole === 'admin' || userRole === 'member');
+  const canManage = isGuest ? true : (userRole === 'owner' || userRole === 'admin');
+  const collectionDocuments = documents.filter(doc => doc.collection_id === selectedColId);
+  const filteredDocuments = collectionDocuments.filter(doc =>
+    doc.title.toLocaleLowerCase().includes(documentFilter.trim().toLocaleLowerCase()));
+  const selectedJobs = jobs.filter(job => job.collection_id === selectedColId);
+  const jobStatusCounts = Object.entries(selectedJobs.reduce<Record<string, number>>((counts, job) => {
+    const status = job.status === 'completed' ? 'published'
+      : job.status === 'queued' && job.retry_count > 0 ? 'scheduled to retry' : job.status;
+    counts[status] = (counts[status] ?? 0) + 1;
+    return counts;
+  }, {})).sort(([a], [b]) => a.localeCompare(b));
+  const jobStatusSummary = jobStatusCounts.map(([status, count]) => `${count} ${status}`).join(', ');
+
+  async function saveCollection(event: FormEvent) {
+    event.preventDefault();
+    if (!edit || !token || !canManage || edit.name.trim().length < 2) return;
+    setIsSaving(true);
+    setEditError('');
+    try {
+      await updateCollectionMetadata(edit.id, { name: edit.name.trim(), description: edit.description.trim() }, token);
+      await refreshCollections();
+      setEdit(null);
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : 'Could not save changes.');
+    } finally {
+      setIsSaving(false);
+    }
+  }
 
   // Load guest collections if in guest mode
   useEffect(() => {
@@ -236,7 +331,7 @@ export function CollectionsView({
     desc: string;
     policy: 'general_static';
   }) => {
-    setNewColId(preset.id);
+    setNewColId(preset.id.replaceAll('-', '_'));
     setNewColName(preset.name);
     setNewColDesc(preset.desc);
     setNewColPolicy(preset.policy);
@@ -273,18 +368,19 @@ export function CollectionsView({
       if (isGuest && guestToken) {
         const guestCol = await createGuestCollection(newColName.trim(), newColDesc.trim() || undefined, guestToken);
         setGuestCollections((prev) => [...prev, guestCol]);
+        onGuestCollectionsChanged?.();
         setSelectedColId(guestCol.id);
         setCreateColSuccess(`Guest Collection "${guestCol.name}" created successfully!`);
         refreshGuestStatus();
       } else {
-        await createNewCollection({
-          id: newColId.trim().toLowerCase() || newColName.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-'),
+        const collection = await createNewCollection({
+          id: newColId,
           name: newColName.trim(),
           description: newColDesc.trim() || undefined,
           policy_name: newColPolicy,
         });
         setCreateColSuccess(`Collection "${newColName}" created successfully!`);
-        setSelectedColId(newColId.trim().toLowerCase());
+        setSelectedColId(collection.id);
       }
 
       setNewColId('');
@@ -298,10 +394,9 @@ export function CollectionsView({
   };
 
   // Handler: File selection & validation
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const selectFile = (file?: File) => {
     setUploadError(null);
     setUploadSuccess(null);
-    const file = e.target.files?.[0];
     if (!file) {
       setUploadFile(null);
       return;
@@ -313,10 +408,9 @@ export function CollectionsView({
       return;
     }
 
-    const maxSizeBytes = isGuest ? 10 * 1024 * 1024 : 30 * 1024 * 1024;
-    const limitLabel = isGuest ? '10MB' : '30MB';
-    if (file.size > maxSizeBytes) {
-      setUploadError(`File size exceeds the ${limitLabel} limit.`);
+    const maxSizeBytes = Math.min(10 * 1024 * 1024, guestSession?.quotas.max_upload_bytes ?? Infinity);
+    if (file.size === 0 || file.size > maxSizeBytes) {
+      setUploadError(file.size === 0 ? 'Choose a PDF that is not empty.' : `File size exceeds the ${maxSizeBytes / (1024 * 1024)} MiB limit.`);
       setUploadFile(null);
       return;
     }
@@ -358,11 +452,11 @@ export function CollectionsView({
     setUploadSuccess(null);
 
     try {
+      if (await uploadFile.slice(0, 5).text() !== '%PDF-') throw new Error('This file does not have a valid PDF header.');
       if (isGuest && guestToken) {
         const res = await uploadGuestDocument(selectedColId, uploadFile, uploadTitle.trim(), guestToken);
-        setUploadSuccess(
-          `Upload received! Status: Queued. Document ID: ${res.document_id}. Background worker execution is required to publish search indices.`
-        );
+        setUploadSuccess(res.message.startsWith('Identical document') ? 'This PDF is already in the collection.'
+          : 'Upload received. Indexing is queued for the scheduled worker.');
         refreshGuestStatus();
         // Refresh guest docs & jobs
         const [jobsRes, docsRes] = await Promise.all([
@@ -406,9 +500,8 @@ export function CollectionsView({
           token
         );
 
-        setUploadSuccess(
-          `Upload received! Status: Queued. Ingestion Job ID: ${res.job_id}. Background worker execution is required to publish search indices.`
-        );
+        setUploadSuccess(res.is_duplicate_registration || res.status === 'duplicate' ? 'This PDF is already in the collection.'
+          : 'Upload received. Indexing is queued for the scheduled worker.');
 
         const [jobsRes, docsRes] = await Promise.all([
           fetchCollectionIngestionJobs(activeWorkspace.id, selectedColId, token),
@@ -434,14 +527,19 @@ export function CollectionsView({
   // Handler: Download Document Blob
   const handleDownloadDoc = async (documentId: string, filename: string) => {
     if (!token || !activeWorkspace || !selectedColId || isGuest) return;
+    downloadRequest.current?.abort();
+    const controller = new AbortController();
+    downloadRequest.current = controller;
     setDownloadingDocId(documentId);
     try {
       const blob = await downloadCollectionDocumentBlob(
         activeWorkspace.id,
         selectedColId,
         documentId,
-        token
+        token,
+        controller.signal
       );
+      if (controller.signal.aborted) return;
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -450,10 +548,10 @@ export function CollectionsView({
       a.click();
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to download document.');
+    } catch {
+      if (!controller.signal.aborted) setDocsError('This PDF could not be downloaded. It may have been removed or your access may have changed.');
     } finally {
-      setDownloadingDocId(null);
+      if (!controller.signal.aborted) setDownloadingDocId(null);
     }
   };
 
@@ -521,18 +619,116 @@ export function CollectionsView({
     }
   };
 
+  // Handler: Execute Document Deletion (Phase 1)
+  const [cleanup, setCleanup] = useState<{ cid: string; did?: string } | null>(null);
+  useEffect(() => {
+    if (!cleanup || !activeWorkspace || !token) return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      const setMessage = cleanup.did ? setDeleteDocSuccess : setDeleteColSuccess;
+      try {
+        const state = await fetchCleanupStatus(activeWorkspace.id, cleanup.cid, cleanup.did, token);
+        if (!active) return;
+        setMessage(state === 'complete' ? 'Cleanup completed.' : state === 'retry'
+          ? 'Access revoked. Cleanup failed and will retry.' : state === 'processing'
+          ? 'Access revoked. Cleanup in progress.' : 'Access revoked. Cleanup pending.');
+        if (state === 'complete') setCleanup(null);
+      } catch {
+        if (active) setMessage('Access revoked. Cleanup status unavailable.');
+      }
+    }, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [cleanup, activeWorkspace, token]);
+
+  const handleConfirmDeleteDocument = async () => {
+    if (!documentToDelete) return;
+
+    setIsDeletingDoc(true);
+    setDeleteDocError(null);
+    setDeleteDocSuccess(null);
+
+    const docId = documentToDelete.document_id || documentToDelete.id;
+    if (!docId) {
+      setDeleteDocError('Invalid document ID.');
+      setIsDeletingDoc(false);
+      return;
+    }
+    try {
+      if (isGuest || !activeWorkspace || !selectedColId || !token) throw new Error('Workspace session required.');
+      {
+        await deleteCollectionDocument(
+          activeWorkspace.id,
+          selectedColId,
+          docId,
+          token
+        );
+      }
+      onPrivateDataRevoked?.();
+      setCleanup({cid: selectedColId, did: docId});
+      // Optimistically update document catalog & jobs immediately
+      setDocuments((prev) => prev.filter((d) => (d.document_id || d.id) !== docId));
+      setJobs((prev) => prev.filter((j) => j.document_id !== docId));
+      setDeleteDocSuccess(`Document "${documentToDelete.title}" access revoked. Cleanup pending.`);
+      setDocumentToDelete(null);
+      // Background sync
+      handleRefresh();
+    } catch (err) {
+      setDeleteDocError(err instanceof Error ? err.message : 'Failed to delete document.');
+    } finally {
+      setIsDeletingDoc(false);
+    }
+  };
+
+  // Handler: Execute Collection Deletion (Phase 2)
+  const handleConfirmDeleteCollection = async () => {
+    if (!collectionToDelete) return;
+
+    // Additional protection: require typed confirmation matching name or ID
+    const typed = typedCollectionConfirmName.trim().toLowerCase();
+    const expectedName = collectionToDelete.name.trim().toLowerCase();
+    const expectedId = collectionToDelete.id.trim().toLowerCase();
+    if (typed !== expectedName && typed !== expectedId) {
+      setDeleteColError('Typed collection name does not match.');
+      return;
+    }
+
+    setIsDeletingCol(true);
+    setDeleteColError(null);
+    setDeleteColSuccess(null);
+
+    const targetColId = collectionToDelete.id;
+    const targetColName = collectionToDelete.name;
+
+    try {
+      if (isGuest || !activeWorkspace || !token) throw new Error('Workspace session required.');
+      await deleteExistingCollection(targetColId);
+      onPrivateDataRevoked?.();
+      setCleanup({cid: targetColId});
+
+      setDeleteColSuccess(`Collection "${targetColName}" access revoked. Cleanup pending.`);
+      setCollectionToDelete(null);
+      setTypedCollectionConfirmName('');
+
+      // If deleted collection was selected, switch to another or clear
+      const remaining = currentCollections.filter((c) => c.id !== targetColId);
+      if (selectedColId === targetColId) {
+        setSelectedColId(remaining.length > 0 ? remaining[0].id : '');
+      }
+    } catch (err) {
+      setDeleteColError(err instanceof Error ? err.message : 'Failed to delete collection.');
+    } finally {
+      setIsDeletingCol(false);
+    }
+  };
+
   return (
-    <div className="space-y-8 animate-fadeIn">
+    <div className="management-view space-y-6">
       {/* Header section */}
       <section className="border-b border-slate-800/80 pb-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-950/80 border border-teal-800/60 text-xs font-medium text-teal-400 mb-2">
-              <span>📁</span>
-              <span>Tenant Collections &amp; Document Ingestion</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Document Collections &amp; Ingestion Pipeline
+            <h1 className="page-heading">
+              Collections &amp; documents
             </h1>
             <p className="text-sm text-slate-300 mt-1 max-w-3xl leading-relaxed">
               Organize documents into dedicated collections across research papers, financial filings, technical
@@ -560,8 +756,8 @@ export function CollectionsView({
             <span>Ephemeral Guest Sandbox</span>
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Guest mode allows creating 1 temporary collection and uploading up to 2 PDFs (max 10MB per document).
-            All documents and query records are deleted automatically after 24 hours or when you end your session.
+            {guestSession ? `${guestSession.quotas.max_collections} collection, ${guestSession.quotas.max_documents} PDFs and ${guestSession.quotas.max_upload_bytes / (1024 * 1024)} MiB total upload capacity.` : 'Guest upload limits apply.'}
+            {' '}Access ends when the session expires or you end it. Physical cleanup may follow.
           </p>
         </div>
       )}
@@ -569,18 +765,16 @@ export function CollectionsView({
       {/* Ingestion Worker Architectural Guidance Notice */}
       <div className="rounded-xl border border-cyan-900/50 bg-gradient-to-r from-cyan-950/30 via-slate-900/40 to-slate-950 p-4 text-xs text-slate-300 space-y-2">
         <div className="flex items-center gap-2 text-cyan-300 font-semibold">
-          <span>⚙️</span>
-          <span>Asynchronous Ingestion Pipeline Notice</span>
+          <Icon name="settings" size={16} />
+          <span>Publishing schedule</span>
         </div>
         <p className="leading-relaxed text-slate-300">
-          Uploaded PDF documents are securely saved to object storage (Backblaze B2 / S3) and queued as ingestion jobs.
-          Upload received. Document is queued for ingestion. On the free tier, background indexing requires worker execution.
-          Pre-indexed collections remain active and ready to query immediately.
+          New PDFs are queued for background indexing. The scheduled worker normally runs every four hours. Busy queues and retries can take longer.
         </p>
         <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800/80 flex items-start gap-2 text-[11px] text-amber-300/90">
           <span className="shrink-0 mt-0.5">⚠️</span>
           <span>
-            <strong>Snapshot Readiness Rule:</strong> Documents in state <code className="text-amber-200">queued</code> or <code className="text-amber-200">processing</code> cannot be queried until index publication completes.
+            Search becomes available when the worker publishes the index.
           </span>
         </div>
       </div>
@@ -632,6 +826,18 @@ export function CollectionsView({
               </span>
             </div>
 
+            {deleteColSuccess && (
+              <div className="p-3 bg-emerald-950/60 border border-emerald-800/80 rounded-lg text-xs text-emerald-300">
+                {deleteColSuccess}
+              </div>
+            )}
+
+            {deleteColError && (
+              <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">
+                {deleteColError}
+              </div>
+            )}
+
             {isWsColsLoading || isGuestColsLoading ? (
               <div className="p-4 text-center text-xs text-slate-400 animate-pulse">
                 Loading collections...
@@ -653,14 +859,13 @@ export function CollectionsView({
                   return (
                     <div
                       key={col.id}
-                      onClick={() => setSelectedColId(col.id)}
-                      className={`p-3 rounded-lg border transition cursor-pointer flex items-center justify-between gap-3 ${
+                      className={`p-3 rounded-lg border transition flex items-center justify-between gap-3 ${
                         isSelected
                           ? 'bg-cyan-950/40 border-cyan-700/80 shadow-sm'
                           : 'bg-slate-950/60 border-slate-800/80 hover:border-slate-700'
                       }`}
                     >
-                      <div className="min-w-0">
+                      <button type="button" className="min-w-0 flex-1 text-left cursor-pointer" onClick={() => setSelectedColId(col.id)} aria-pressed={isSelected}>
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-xs text-white truncate">
                             {col.name}
@@ -672,10 +877,24 @@ export function CollectionsView({
                         <span className="text-[11px] font-mono text-slate-400 block truncate">
                           {col.id}
                         </span>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {canManage && !isGuest && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCollectionToDelete({ id: col.id, name: col.name });
+                              setTypedCollectionConfirmName('');
+                              setDeleteColError(null);
+                            }}
+                            className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-950/60 transition cursor-pointer border border-transparent hover:border-rose-900/60"
+                            title={`Delete collection "${col.name}"`}
+                            aria-label={`Delete collection ${col.name}`}
+                          >
+                            🗑️
+                          </button>
+                        )}
                       </div>
-                      <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded border shrink-0 bg-teal-950/60 text-teal-300 border-teal-800/60">
-                        General
-                      </span>
                     </div>
                   );
                 })}
@@ -769,25 +988,29 @@ export function CollectionsView({
             <form onSubmit={handleCreateCollection} className="space-y-3">
               {!isGuest && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Collection Identifier (kebab-case) *
+                  <label htmlFor="new-collection-id" className="block text-xs font-medium text-slate-300 mb-1">
+                    Collection identifier *
                   </label>
                   <input
+                    id="new-collection-id"
                     type="text"
                     required
+                    pattern="[a-z0-9_]{2,100}"
+                    maxLength={100}
                     value={newColId}
-                    onChange={(e) => setNewColId(e.target.value.toLowerCase().replace(/[^a-z0-9-_]/g, '-'))}
-                    placeholder="e.g. quarterly-filings-2025"
+                    onChange={(e) => setNewColId(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
+                    placeholder="e.g. quarterly_filings_2025"
                     className="w-full px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white font-mono focus:border-cyan-500 focus:outline-none"
                   />
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor="new-collection-name" className="block text-xs font-medium text-slate-300 mb-1">
                   Display Name *
                 </label>
                 <input
+                  id="new-collection-name"
                   type="text"
                   required
                   value={newColName}
@@ -798,10 +1021,11 @@ export function CollectionsView({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor="new-collection-description" className="block text-xs font-medium text-slate-300 mb-1">
                   Description
                 </label>
                 <textarea
+                  id="new-collection-description"
                   rows={2}
                   value={newColDesc}
                   onChange={(e) => setNewColDesc(e.target.value)}
@@ -812,10 +1036,11 @@ export function CollectionsView({
 
               {!isGuest && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                  <label htmlFor="new-collection-policy" className="block text-xs font-medium text-slate-300 mb-1">
                     Grounding Policy
                   </label>
                   <select
+                    id="new-collection-policy"
                     value={newColPolicy}
                     onChange={(e) => setNewColPolicy(e.target.value as 'general_static')}
                     className="w-full px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white focus:border-cyan-500 focus:outline-none"
@@ -825,10 +1050,11 @@ export function CollectionsView({
                 </div>
               )}
 
+              {isAuthenticated && activeWorkspace && !canManage && <p className="text-xs text-slate-400">Only workspace owners and admins can create collections.</p>}
               <button
                 type={isAuthenticated || isGuest ? 'submit' : 'button'}
                 onClick={isAuthenticated || isGuest ? undefined : () => onOpenAuthModal?.('login')}
-                disabled={(isAuthenticated || isGuest) && (isCreatingCol || (!isGuest && !activeWorkspace))}
+                disabled={(isAuthenticated || isGuest) && (isCreatingCol || (!isGuest && (!activeWorkspace || !canManage)))}
                 title={!isGuest && isAuthenticated && !activeWorkspace ? 'Please select or create an active workspace first' : undefined}
                 className="w-full py-2 bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white font-semibold text-xs rounded-lg transition shadow cursor-pointer disabled:cursor-not-allowed"
               >
@@ -858,13 +1084,35 @@ export function CollectionsView({
               </span>
             </div>
             <div className="flex items-center gap-2">
+              {canManage && selectedColId && !isGuest && <button className="button button-outlined" type="button" aria-label="Edit collection" onClick={() => {
+                const collection = currentCollections.find(item => item.id === selectedColId);
+                if (collection) { setEditError(''); setEdit({ id: collection.id, name: collection.name, description: collection.description ?? '' }); }
+              }}>Edit</button>}
+              {canManage && selectedColId && !isGuest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const col = currentCollections.find((c) => c.id === selectedColId);
+                    if (col) {
+                      setCollectionToDelete({ id: col.id, name: col.name });
+                      setTypedCollectionConfirmName('');
+                      setDeleteColError(null);
+                    }
+                  }}
+                  className="px-2.5 py-1 text-xs text-rose-300 hover:text-white bg-rose-950/60 hover:bg-rose-900 border border-rose-800/80 rounded-lg transition cursor-pointer flex items-center gap-1"
+                  title="Permanently delete this collection"
+                >
+                  <span>🗑️</span>
+                  <span className="hidden sm:inline">Delete Collection</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleRefresh}
                 disabled={isJobsLoading || isDocsLoading}
                 className="px-2.5 py-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition cursor-pointer flex items-center gap-1"
               >
-                <span className={isJobsLoading ? 'animate-spin' : ''}>🔄</span>
+                <Icon name="refresh" size={15} />
                 <span>Refresh</span>
               </button>
               {selectedColId && (
@@ -887,49 +1135,47 @@ export function CollectionsView({
                 <span>Upload PDF Document</span>
               </h3>
 
-              {uploadError && (
-                <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">
-                  {uploadError}
-                </div>
-              )}
-
-              {uploadSuccess && (
-                <div className="p-3 bg-emerald-950/60 border border-emerald-800/80 rounded-lg text-xs text-emerald-300">
-                  {uploadSuccess}
-                </div>
-              )}
+              <div role="alert" className={uploadError ? 'p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300' : 'sr-only'}>
+                {uploadError}
+              </div>
+              <div role="status" className={uploadSuccess ? 'p-3 bg-emerald-950/60 border border-emerald-800/80 rounded-lg text-xs text-emerald-300' : 'sr-only'}>
+                {uploadSuccess}
+              </div>
 
               <form onSubmit={handleUploadSubmit} className="space-y-4">
                 {/* Drag-drop zone */}
                 <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-slate-700 hover:border-cyan-500/80 rounded-xl p-6 text-center cursor-pointer transition bg-slate-950/40 hover:bg-slate-950/70"
+                  onDragOver={event => event.preventDefault()}
+                  onDrop={event => { event.preventDefault(); if (!isUploading) selectFile(event.dataTransfer.files[0]); }}
+                  className="border border-dashed border-slate-700 rounded-xl p-4 text-center bg-slate-950/40"
                 >
                   <input
                     ref={fileInputRef}
                     type="file"
                     accept=".pdf,application/pdf"
-                    onChange={handleFileChange}
-                    className="hidden"
+                    aria-label="Choose PDF document"
+                    onChange={event => selectFile(event.target.files?.[0])}
+                    className="sr-only"
+                    tabIndex={-1}
                   />
-                  <div className="text-3xl mb-2">📑</div>
+                  <button className="button button-outlined mb-2" type="button" disabled={isUploading} onClick={() => fileInputRef.current?.click()}>Choose PDF</button>
                   <p className="text-xs font-semibold text-slate-200">
-                    {uploadFile ? uploadFile.name : 'Click to select or drag and drop a PDF file'}
+                    {uploadFile ? uploadFile.name : 'Or drop a PDF here'}
                   </p>
                   <p className="text-[11px] text-slate-400 mt-1">
                     {uploadFile
                       ? `${(uploadFile.size / (1024 * 1024)).toFixed(2)} MB — Ready to upload`
-                      : `PDF format only • Up to ${isGuest ? '10MB' : '30MB'} maximum`}
+                      : 'PDF · 10 MiB maximum on the free profile'}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                    <label htmlFor="upload-title" className="block text-xs font-medium text-slate-300 mb-1">
                       Document Title *
                     </label>
                     <input
-                      type="text"
+                      id="upload-title" type="text"
                       required
                       value={uploadTitle}
                       onChange={(e) => setUploadTitle(e.target.value)}
@@ -938,10 +1184,10 @@ export function CollectionsView({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                    <label htmlFor="upload-reference" className="block text-xs font-medium text-slate-300 mb-1">
                       Document Reference / ID
                     </label>
-                    <input
+                    <input id="upload-reference"
                       type="text"
                       value={uploadCircularNumber}
                       onChange={(e) => setUploadCircularNumber(e.target.value)}
@@ -973,26 +1219,27 @@ export function CollectionsView({
                 <span>⚡</span>
                 <span>Ingestion Pipeline Jobs</span>
               </h3>
-              <span className="text-xs text-slate-400">{jobs.length} jobs</span>
+              <span className="text-xs text-slate-400">{selectedJobs.length} {selectedJobs.length === 1 ? 'job' : 'jobs'}</span>
             </div>
 
-            {jobsError && (
-              <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">
-                {jobsError}
-              </div>
-            )}
+            <div role="status" aria-atomic="true" className="sr-only">
+              {jobStatusSummary ? `Ingestion jobs. ${jobStatusSummary}.` : ''}
+            </div>
+            <div role="alert" className={jobsError ? 'p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300' : 'sr-only'}>
+              {jobsError}
+            </div>
 
             {isJobsLoading ? (
               <div className="p-4 text-center text-xs text-slate-400 animate-pulse">
                 Loading ingestion jobs...
               </div>
-            ) : jobs.length === 0 ? (
+            ) : selectedJobs.length === 0 ? (
               <div className="p-4 text-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-400">
                 No ingestion jobs for this collection yet.
               </div>
             ) : (
               <div className="space-y-2">
-                {jobs.map((job) => {
+                {selectedJobs.map((job) => {
                   const statusColors: Record<string, string> = {
                     queued: 'bg-amber-950/80 text-amber-300 border-amber-800/60',
                     processing: 'bg-cyan-950/80 text-cyan-300 border-cyan-800/60',
@@ -1027,7 +1274,8 @@ export function CollectionsView({
                           statusColors[job.status] || 'bg-slate-800 text-slate-300 border-slate-700'
                         }`}
                       >
-                        Status: {job.status}
+                        {job.status === 'completed' ? 'Published' : job.status === 'queued' && job.retry_count > 0 ? 'Retry scheduled'
+                          : { queued: 'Queued', processing: 'Processing', failed: 'Failed', cancelled: 'Canceled', duplicate: 'Duplicate' }[job.status]}
                       </span>
                     </div>
                   );
@@ -1041,10 +1289,25 @@ export function CollectionsView({
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                 <span>📄</span>
-                <span>Indexed Documents</span>
+                <span>Documents</span>
               </h3>
-              <span className="text-xs text-slate-400">{documents.length} documents</span>
+              <span className="text-xs text-slate-400">{collectionDocuments.length} {collectionDocuments.length === 1 ? 'document' : 'documents'}</span>
             </div>
+            {collectionDocuments.length > 0 && <label className="field-label">Filter documents
+              <input type="search" value={documentFilter} onChange={event => setDocumentFilter(event.target.value)} placeholder="Search by title" />
+            </label>}
+
+            {deleteDocSuccess && (
+              <div className="p-3 bg-emerald-950/60 border border-emerald-800/80 rounded-lg text-xs text-emerald-300">
+                {deleteDocSuccess}
+              </div>
+            )}
+
+            {deleteDocError && (
+              <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">
+                {deleteDocError}
+              </div>
+            )}
 
             {docsError && (
               <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">
@@ -1056,23 +1319,36 @@ export function CollectionsView({
               <div className="p-4 text-center text-xs text-slate-400 animate-pulse">
                 Loading documents catalog...
               </div>
-            ) : documents.length === 0 ? (
+            ) : collectionDocuments.length === 0 ? (
               <div className="p-4 text-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-400">
                 No documents uploaded yet in this collection.
               </div>
-            ) : (
+            ) : !filteredDocuments.length ? <p className="text-sm text-slate-400">No documents matching this filter.</p> : (
               <div className="space-y-2">
-                {documents.map((doc) => {
+                {filteredDocuments.map((doc) => {
                   const docKey = doc.document_id || doc.id || doc.title;
+                  const formattedDate = doc.created_at
+                    ? new Date(doc.created_at).toLocaleDateString(undefined, {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                      })
+                    : null;
+                  const bytes = doc.file_size_bytes;
+                  const fileSize = !bytes ? null : bytes >= 1024 * 1024
+                    ? `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
+                    : `${Math.max(1, Math.round(bytes / 1024))} KiB`;
+
                   return (
                     <div
                       key={docKey}
-                      className="p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg flex items-center justify-between gap-3 text-xs"
+                      className="document-row p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="font-semibold text-white truncate">{doc.title}</div>
-                        <div className="text-[11px] text-slate-400 font-mono mt-0.5 truncate">
-                          ID: {docKey.slice(0, 12)}... {doc.file_size_bytes ? `• ${(doc.file_size_bytes / (1024 * 1024)).toFixed(2)} MB` : ''}
+                        <span className="font-semibold text-white">{doc.title}</span>
+                        <div className="text-[11px] text-slate-400 mt-1 flex flex-wrap items-center gap-x-2">
+                          {fileSize && <span>{fileSize}</span>}
+                          {formattedDate && <span>{formattedDate}</span>}
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -1083,7 +1359,7 @@ export function CollectionsView({
                               : 'bg-amber-950/80 text-amber-300 border-amber-800/60'
                           }`}
                         >
-                          {doc.is_published ? 'Published' : 'Queued'}
+                          {doc.is_published ? 'Published' : 'Not published'}
                         </span>
                         {!isGuest && (
                           <button
@@ -1092,7 +1368,19 @@ export function CollectionsView({
                             className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded text-[11px] transition cursor-pointer border border-slate-700"
                             title="Download stored PDF"
                           >
-                            {downloadingDocId === (doc.document_id || doc.id) ? '...' : '⬇️'}
+                            {downloadingDocId === (doc.document_id || doc.id) ? '…' : <Icon name="download" size={16} />}
+                          </button>
+                        )}
+                        {!isGuest && (canManage || canUpload) && (
+                          <button
+                            onClick={() => {
+                              setDocumentToDelete(doc);
+                              setDeleteDocError(null);
+                            }}
+                            className="px-2 py-1 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 hover:text-rose-100 rounded text-[11px] transition cursor-pointer border border-rose-800/60"
+                            title="Delete this document permanently"
+                          >
+                            <Icon name="trash" size={16} />
                           </button>
                         )}
                       </div>
@@ -1104,6 +1392,145 @@ export function CollectionsView({
           </div>
         </div>
       </div>
+
+      {edit && <DeletionDialog titleId="edit-collection-heading" busy={isSaving} dismiss={() => setEdit(null)}>
+        <h2 id="edit-collection-heading" className="page-heading">Edit collection</h2>
+        <form className="space-y-3" onSubmit={saveCollection}>
+          <label className="field-label">Collection name<input autoFocus value={edit.name} required minLength={2} maxLength={255}
+            onChange={event => setEdit({ ...edit, name: event.target.value })} /></label>
+          <label className="field-label">Description<textarea value={edit.description} rows={3} maxLength={2000}
+            onChange={event => setEdit({ ...edit, description: event.target.value })} /></label>
+          {editError && <p role="alert" className="inline-error">{editError}</p>}
+          <div className="flex flex-wrap gap-2 justify-end"><button type="button" className="button button-outlined" disabled={isSaving} onClick={() => setEdit(null)}>Cancel</button>
+            <button type="submit" className="button button-primary" disabled={isSaving || edit.name.trim().length < 2}>{isSaving ? 'Saving…' : 'Save changes'}</button></div>
+        </form>
+      </DeletionDialog>}
+      {/* Document Deletion Confirmation Modal */}
+      {documentToDelete && typeof document !== 'undefined' && createPortal(
+        <DeletionDialog titleId="delete-document-heading" busy={isDeletingDoc} dismiss={() => { setDocumentToDelete(null); setDeleteDocError(null); }}>
+            <div className="flex items-center gap-3 text-rose-400">
+              <span className="text-2xl">⚠️</span>
+              <h3 id="delete-document-heading" className="text-lg font-bold text-white">Delete Document</h3>
+            </div>
+            <p className="text-xs text-slate-300">
+              Are you sure you want to permanently delete this document?
+            </p>
+            <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
+              <div className="text-xs font-semibold text-white truncate">
+                {documentToDelete.title}
+              </div>
+              <div className="text-[11px] font-mono text-slate-400 truncate">
+                ID: {documentToDelete.document_id || documentToDelete.id}
+              </div>
+            </div>
+            <div className="p-3 bg-amber-950/40 border border-amber-800/60 rounded-lg text-xs text-amber-300">
+              This action permanently removes the stored PDF, extracted text, chunks, embeddings, and indices. The document will be immediately excluded from Ask AI retrieval.
+            </div>
+            {deleteDocError && (
+              <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">
+                {deleteDocError}
+              </div>
+            )}
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDocumentToDelete(null);
+                  setDeleteDocError(null);
+                }}
+                disabled={isDeletingDoc}
+                className="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteDocument}
+                disabled={isDeletingDoc}
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-lg transition shadow-md shadow-rose-900/30 cursor-pointer flex items-center gap-2"
+              >
+                {isDeletingDoc ? (
+                  <>
+                    <span className="animate-spin">⏳</span>
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Document</span>
+                )}
+              </button>
+            </div>
+        </DeletionDialog>,
+        document.body
+      )}
+
+      {/* Collection Deletion Confirmation Modal */}
+      {collectionToDelete && typeof document !== 'undefined' && createPortal(
+        <DeletionDialog titleId="delete-collection-heading" busy={isDeletingCol} dismiss={() => { setCollectionToDelete(null); setTypedCollectionConfirmName(''); setDeleteColError(null); }}>
+            <div className="flex items-center gap-3 text-rose-400">
+              <span className="text-2xl">🚨</span>
+              <h3 id="delete-collection-heading" className="text-lg font-bold text-white">Permanently Delete Collection</h3>
+            </div>
+            <p className="text-xs text-slate-300">
+              Are you sure you want to delete the collection{' '}
+              <strong className="text-white font-semibold">"{collectionToDelete.name}"</strong>?
+            </p>
+            <div className="p-3 bg-rose-950/40 border border-rose-800/60 rounded-lg text-xs text-rose-300">
+              <strong>Warning:</strong> This action cannot be undone. All documents, ingestion records, indices, and query histories within this collection will be permanently deleted.
+            </div>
+            <div>
+              <label htmlFor="confirm-collection-name" className="block text-xs font-medium text-slate-300 mb-1">
+                To confirm, type <span className="font-mono text-cyan-400 select-all">{collectionToDelete.name}</span> below:
+              </label>
+              <input
+                type="text"
+                id="confirm-collection-name"
+                value={typedCollectionConfirmName}
+                onChange={(e) => setTypedCollectionConfirmName(e.target.value)}
+                placeholder="Enter collection name to confirm"
+                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white focus:border-rose-500 focus:outline-none"
+              />
+            </div>
+            {deleteColError && (
+              <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">
+                {deleteColError}
+              </div>
+            )}
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCollectionToDelete(null);
+                  setTypedCollectionConfirmName('');
+                  setDeleteColError(null);
+                }}
+                disabled={isDeletingCol}
+                className="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteCollection}
+                disabled={
+                  isDeletingCol ||
+                  (typedCollectionConfirmName.trim().toLowerCase() !== collectionToDelete.name.trim().toLowerCase() &&
+                   typedCollectionConfirmName.trim().toLowerCase() !== collectionToDelete.id.trim().toLowerCase())
+                }
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-lg transition shadow-md shadow-rose-900/30 cursor-pointer flex items-center gap-2"
+              >
+                {isDeletingCol ? (
+                  <>
+                    <span className="animate-spin">⏳</span>
+                    <span>Deleting Collection...</span>
+                  </>
+                ) : (
+                  <span>Permanently Delete Collection</span>
+                )}
+              </button>
+            </div>
+        </DeletionDialog>,
+        document.body
+      )}
     </div>
   );
 }

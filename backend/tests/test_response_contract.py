@@ -44,7 +44,7 @@ from app.ingestion.collection_registry import CollectionRegistry
 
 
 @pytest.fixture
-def client():
+def client(published_query_fixtures):
     mock_db = MagicMock()
     mock_db.query.return_value.filter.return_value.first.return_value = None
 

@@ -10,6 +10,9 @@ import logging
 import uuid
 import numpy as np
 
+from functools import lru_cache
+from threading import Lock
+
 from sqlalchemy import select, and_, or_, delete, text, create_engine, func
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.exc import SQLAlchemyError, DBAPIError, IntegrityError
@@ -289,6 +292,27 @@ class PostgresDocumentRepository(DocumentRepository):
             raise ConnectionStorageError(f"Database connection error in get_document_by_sha256: {e}") from e
         except SQLAlchemyError as e:
             raise PersistenceError(f"Query error in get_document_by_sha256: {e}") from e
+
+    def delete_document(self, document_id: str, workspace_id: Optional[uuid.UUID] = None) -> bool:
+        """
+        Permanently deletes RegulatoryDocumentModel and cascades to versions, chunks,
+        provisions, and edges.
+        """
+        try:
+            with self.session_factory() as session:
+                stmt = select(RegulatoryDocumentModel).where(RegulatoryDocumentModel.id == document_id)
+                if workspace_id is not None:
+                    stmt = stmt.where(RegulatoryDocumentModel.workspace_id == workspace_id)
+                doc = session.execute(stmt).scalar_one_or_none()
+                if not doc:
+                    return False
+                session.delete(doc)
+                session.commit()
+                return True
+        except DBAPIError as e:
+            raise ConnectionStorageError(f"Database error deleting document {document_id}: {e}") from e
+        except SQLAlchemyError as e:
+            raise PersistenceError(f"SQLAlchemy error deleting document {document_id}: {e}") from e
 
 
 class PostgresChunkRepository(ChunkRepository):
@@ -1768,6 +1792,21 @@ class PostgresStorageRepositoryFactory(StorageRepositoryFactory):
 
     def get_query_history_repository(self) -> QueryHistoryRepository:
         return PostgresQueryHistoryRepository(self.session_factory)
+
+
+_api_factory_lock = Lock()
+
+
+@lru_cache(maxsize=1)
+def _api_repository_factory(url, pool_size, overflow, timeout, recycle):
+    return PostgresStorageRepositoryFactory(url, pool_size, overflow, timeout, recycle)
+
+
+def get_api_repository_factory(settings):
+    """Share the API pool across HTTP sessions, readiness and repositories."""
+    with _api_factory_lock:
+        return _api_repository_factory(settings.database_url, settings.db_pool_size, settings.db_max_overflow,
+                                       settings.db_pool_timeout, settings.db_pool_recycle)
 
 
 class PostgresStorageAdapter(PostgresStorageRepositoryFactory):

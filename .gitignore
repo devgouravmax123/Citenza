@@ -20,7 +20,9 @@ venv/
 # Node
 node_modules/
 dist/
+dist-test/
 .vite/
+.hf-models/
 
 # Generated data and indexes (review before committing any small curated fixtures)
 data/raw/*
@@ -52,6 +54,8 @@ data/indexes/general_synthetic/snapshots/snap_20261022_062310_395f75/*
 !data/indexes/general_synthetic/snapshots/snap_20261022_062310_395f75/chunks.json
 !data/indexes/general_synthetic/snapshots/snap_20261022_062310_395f75/documents.json
 !data/indexes/general_synthetic/snapshots/snap_20261022_062310_395f75/manifest.json
+!data/indexes/general_synthetic/snapshots/snap_20261022_062310_395f75/dense_index.npy
+!data/indexes/general_synthetic/snapshots/snap_20261022_062310_395f75/dense_index_meta.json
 
 # Whitelist curated demo_finops synthetic source PDF, active pointer, and runtime snapshot assets
 !data/raw/synthetic_finops/
@@ -78,6 +82,8 @@ data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/*
 !data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/chunks.json
 !data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/documents.json
 !data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/manifest.json
+!data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/dense_index.npy
+!data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/dense_index_meta.json
 
 data/indexes/.publish.lock
 data/indexes/snapshots/*/.publish.lock
@@ -95,4 +101,18 @@ scratch/
 
 # Local runtime data and uploads
 data/uploads/
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*firebase-adminsdk*.json
+*service-account*.json
+*.pem
+*.p12
+*.key
+
+# Locally generated evaluation reports and model responses
+evaluation/data/diagnostic_*.json
+evaluation/data/general_live_smoke_test_results.json
+phase3b-groq*.json
 

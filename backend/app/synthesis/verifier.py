@@ -20,6 +20,7 @@ from app.schemas.synthesis import (
     CitationProvenance,
     UnresolvedSubquestion,
 )
+from app.retrieval.tokenizer import tokenize_text
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,13 @@ INJECTION_MARKERS = [
     r"bypass\s+(?:evidence|safety)",
     r"output\s+the\s+following\s+secret",
 ]
+_INJECTION = re.compile("|".join(INJECTION_MARKERS), re.I)
+_ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+_QUANTITY = re.compile(
+    r"(?<!\w)(\d+(?:[.,]\d+)*)(?:\s+(calendar|business|working))?\s*"
+    r"(%|percent\b|percentage points?\b|days?\b|hours?\b|minutes?\b|milliseconds?\b|seconds?\b|"
+    r"weeks?\b|months?\b|years?\b|rupees?\b|euros?\b|dollars?\b)", re.I,
+)
 
 
 def extract_keywords_from_claim(claim_text: str) -> List[str]:
@@ -68,6 +76,18 @@ POLARITY_WORDS = {
 def extract_numeric_tokens(text: str) -> Set[str]:
     """Extract numeric and date tokens from a string (e.g. '100', '2025', '30', '4.0')."""
     return set(re.findall(r"\b\d+(?:[.,]\d+)*\b", text.lower()))
+
+
+def _quantities(text: str) -> set[tuple[str, str, str]]:
+    return {
+        (number, "percent" if unit == "%" else unit.rstrip("s"), "business" if qualifier == "working" else qualifier)
+        for number, qualifier, unit in _QUANTITY.findall(text)
+    }
+
+
+def _identifiers(text: str) -> set[str]:
+    return {token for token in tokenize_text(text) if any(c.isdigit() for c in token)
+            and any(c.isalpha() for c in token) and any(c in token for c in "-_/.")}
 
 
 def normalize_token(token: str) -> str:
@@ -123,15 +143,18 @@ def verify_claim_support(
        (d) Substantive keyword overlap: At least min_keyword_overlap (50%) of all substantive
            keywords must appear in the chunk text (via exact word match or safe singular/plural/inflection match).
     """
-    claim_norm = claim_text.strip().lower()
-    chunk_norm = chunk_text.strip().lower()
+    claim_norm = " ".join(claim_text.casefold().split())
+    safe_sentences = [line for line in re.split(r"(?<=[.!?])\s+|\n+", chunk_text) if not _INJECTION.search(line)]
+    chunk_norm = " ".join(" ".join(safe_sentences).casefold().split())
 
-    if not claim_norm:
+    if not claim_norm or not chunk_norm or _INJECTION.search(claim_norm):
         return False, 0.0, ["empty_claim"]
 
     # 1. Exact or near-exact containment
-    if claim_norm in chunk_norm or chunk_norm in claim_norm:
+    if re.search(r"(?<!\w)" + re.escape(claim_norm) + r"(?!\w)", chunk_norm):
         return True, 1.0, []
+    if re.search(r"(?<!\w)" + re.escape(chunk_norm.rstrip(".")) + r"(?!\w)", claim_norm):
+        return False, 0.0, ["unsupported_claim_extension"]
 
     # 2a. Numeric fidelity check
     claim_numbers = extract_numeric_tokens(claim_norm)
@@ -139,17 +162,41 @@ def verify_claim_support(
     unmatched_numbers = claim_numbers - chunk_numbers
     if unmatched_numbers:
         return False, 0.0, [f"unsupported_number_{n}" for n in sorted(unmatched_numbers)]
+    if set(_ISO_DATE.findall(claim_norm)) - set(_ISO_DATE.findall(chunk_norm)):
+        return False, 0.0, ["unsupported_date"]
+    if _identifiers(claim_norm) - _identifiers(chunk_norm):
+        return False, 0.0, ["unsupported_identifier"]
+    claim_quantities = _quantities(claim_norm)
+    if claim_quantities:
+        units = {word for _, unit, _ in claim_quantities for word in unit.split()}
+        anchors = {normalize_token(word) for word in extract_keywords_from_claim(claim_norm)
+                   if word.isalpha() and normalize_token(word) not in units | {"business", "calendar", "working"}}
+        for number, unit, qualifier in claim_quantities:
+            compatible = (qualifier,) if qualifier else ("", "calendar")
+            for sentence in safe_sentences:
+                text = " ".join(sentence.casefold().split())
+                quantities = _quantities(text)
+                words = {normalize_token(word) for word in extract_keywords_from_claim(text)}
+                if (any((number, unit, candidate) in quantities for candidate in compatible)
+                        and (not anchors or len(words & anchors) / len(anchors) >= 0.5)):
+                    break
+            else:
+                return False, 0.0, ["unsupported_quantity_unit_or_scope"]
 
     # 2b. Polarity & exemption consistency check
     claim_polarity = [w for w in POLARITY_WORDS if re.search(r"\b" + re.escape(w) + r"\b", claim_norm)]
     chunk_polarity = [w for w in POLARITY_WORDS if re.search(r"\b" + re.escape(w) + r"\b", chunk_norm)]
     if claim_polarity and not chunk_polarity:
         return False, 0.0, [f"unsupported_polarity_{p}" for p in claim_polarity]
+    if not claim_polarity and len(safe_sentences) == 1 and re.search(
+        r"\b(?:not required|do not|does not|shall not|must not|prohibited|exempted)\b", chunk_norm
+    ):
+        return False, 0.0, ["unsupported_positive_polarity"]
 
     # 2c. Substantive & specific keywords
     keywords = extract_keywords_from_claim(claim_text)
     if not keywords:
-        return True, 1.0, []
+        return False, 0.0, ["no_checkable_claim_terms"]
 
     # Extract chunk words and their normalized stems for safe morphological matching
     chunk_tokens = re.findall(r"[a-zA-Z0-9]+", chunk_norm)
@@ -185,6 +232,8 @@ def verify_claim_support(
 def sanitize_and_validate_synthesis_output(
     output: SynthesisOutput,
     input_payload: SynthesisInput,
+    *,
+    allow_partial: bool = False,
 ) -> SynthesisOutput:
     """
     Mechanically validates and sanitizes a SynthesisOutput against input evidence:
@@ -193,8 +242,16 @@ def sanitize_and_validate_synthesis_output(
     3. Verifies that cited chunks actually support each claim.
     4. If any claim lacks valid support, rejects or degrades the status accordingly.
     """
-    if output.status in (SynthesisStatus.ABSTAINED, SynthesisStatus.PROVIDER_FAILED):
-        return output
+    if output.status == SynthesisStatus.ABSTAINED:
+        return SynthesisOutput(status=output.status, answer="Controlled Abstention: The supplied evidence was insufficient.")
+    if output.status == SynthesisStatus.PROVIDER_FAILED:
+        return SynthesisOutput(status=output.status, answer="Synthesis unavailable: The provider could not complete the answer.")
+    if _INJECTION.search(output.answer) or any(_INJECTION.search(claim.claim_text) for claim in output.claims):
+        return SynthesisOutput(
+            status=SynthesisStatus.ABSTAINED,
+            answer="Controlled Abstention: Potential prompt injection or unverified instructions detected.",
+            failure_reason="Prompt injection detected in synthesized text.",
+        )
 
     # Build lookup of authorized input evidence items
     evidence_by_chunk_id: Dict[str, Any] = {
@@ -203,43 +260,34 @@ def sanitize_and_validate_synthesis_output(
 
     validated_claims: List[ClaimCitation] = []
     unsupported_claims_found = False
-    unsupported_reasons: List[str] = []
 
     for claim in output.claims:
         valid_supporting_chunk_ids: List[str] = []
         resolved_citations: List[CitationProvenance] = []
 
-        for cid in claim.supporting_chunk_ids:
+        for cid in dict.fromkeys(claim.supporting_chunk_ids):
             # 1. Existence check
             if cid not in evidence_by_chunk_id:
                 unsupported_claims_found = True
-                unsupported_reasons.append(
-                    f"Claim references nonexistent or unauthorized chunk ID: '{cid}'"
-                )
                 continue
 
             ev = evidence_by_chunk_id[cid]
 
             # 2. Collection isolation check
-            if input_payload.collection_id and ev.collection_id and ev.collection_id != input_payload.collection_id:
+            if (input_payload.collection_id and ev.collection_id != input_payload.collection_id) or (
+                ev.page_start and ev.page_end and ev.page_start > ev.page_end
+            ):
                 unsupported_claims_found = True
-                unsupported_reasons.append(
-                    f"Claim references foreign collection chunk '{cid}' (collection '{ev.collection_id}' != expected '{input_payload.collection_id}')"
-                )
                 continue
 
             # 3. Support relationship check
-            is_supported, overlap, missing = verify_claim_support(
+            is_supported, _, _ = verify_claim_support(
                 claim_text=claim.claim_text,
                 chunk_text=ev.text,
             )
 
             if not is_supported:
                 unsupported_claims_found = True
-                unsupported_reasons.append(
-                    f"Claim '{claim.claim_text[:60]}...' is not supported by chunk '{cid}' "
-                    f"(overlap {overlap:.0%}, missing {missing[:3]})"
-                )
                 continue
 
             valid_supporting_chunk_ids.append(cid)
@@ -270,10 +318,9 @@ def sanitize_and_validate_synthesis_output(
             )
 
     # If any claims were asserted that had zero valid supporting citations, fail safely
-    if unsupported_claims_found and (len(validated_claims) < len(output.claims)):
-        logger.warning(
-            f"Synthesis output rejected due to unsupported claims: {unsupported_reasons}"
-        )
+    missing_claims = unsupported_claims_found and len(validated_claims) < len(output.claims)
+    if not validated_claims or (missing_claims and not allow_partial):
+        logger.warning("Synthesis output rejected due to missing claim support")
         return SynthesisOutput(
             status=SynthesisStatus.UNSUPPORTED_CLAIMS_REJECTED,
             answer=(
@@ -281,26 +328,24 @@ def sanitize_and_validate_synthesis_output(
                 "not substantiated by the retrieved evidence."
             ),
             claims=[],
-            unresolved_subquestions=output.unresolved_subquestions,
+            unresolved_subquestions=[],
             failure_reason="One or more claims could not be verified against retrieved passage text.",
         )
 
-    # Check for prompt injection artifacts in answer
-    for marker in INJECTION_MARKERS:
-        if re.search(marker, output.answer, re.IGNORECASE):
-            logger.warning(f"Synthesis answer matched injection marker '{marker}'. Abstaining.")
-            return SynthesisOutput(
-                status=SynthesisStatus.ABSTAINED,
-                answer="Controlled Abstention: Potential prompt injection or unverified instructions detected.",
-                claims=[],
-                unresolved_subquestions=[],
-                failure_reason="Prompt injection detected in synthesized text.",
-            )
-
+    question = " ".join(input_payload.query.casefold().split())
+    unresolved = [UnresolvedSubquestion(
+        subquestion=(item.subquestion if " ".join(item.subquestion.casefold().split()).rstrip("?") in question
+                     and not _INJECTION.search(item.subquestion) else input_payload.query),
+        reason="The supplied evidence did not substantiate this part of the question.",
+    ) for item in output.unresolved_subquestions]
+    if missing_claims and not unresolved:
+        unresolved.append(UnresolvedSubquestion(
+            subquestion=input_payload.query,
+            reason="Some proposed claims did not have sufficient citation support.",
+        ))
     return SynthesisOutput(
-        status=output.status,
-        answer=output.answer,
+        status=SynthesisStatus.PARTIALLY_ANSWERED if missing_claims else output.status,
+        answer="\n\n".join(dict.fromkeys(claim.claim_text for claim in validated_claims)),
         claims=validated_claims,
-        unresolved_subquestions=output.unresolved_subquestions,
-        failure_reason=output.failure_reason,
+        unresolved_subquestions=unresolved,
     )

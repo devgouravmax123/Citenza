@@ -358,6 +358,21 @@ def test_13_gpt_oss_reasoning_format_payload(sample_synthesis_input):
     assert captured_request["response_format"]["type"] == "json_schema"
 
 
+@pytest.mark.parametrize(("model", "mode"), [(None, "json_schema"), ("llama-3.3-70b-versatile", "json_object")])
+def test_request_format_matches_model_capability(sample_synthesis_input, model, mode):
+    def reply(request):
+        body = json.loads(request.content)
+        assert body["model"] == (model or "openai/gpt-oss-120b")
+        assert body["response_format"]["type"] == mode
+        if mode == "json_object":
+            assert "supporting_chunk_ids" in body["messages"][0]["content"]
+        return httpx.Response(200, json=_make_groq_response_json())
+
+    with httpx.Client(transport=httpx.MockTransport(reply)) as client:
+        provider = GroqSynthesisProvider(api_key=DUMMY_GROQ_KEY, http_client=client, **({"model": model} if model else {}))
+        assert provider.synthesize(sample_synthesis_input).status == SynthesisStatus.FULLY_ANSWERED
+
+
 # 14. Truncation due to max completion tokens reached fails safely with SynthesisMalformedOutputError without retry
 def test_14_max_completion_tokens_truncation_fails_safely(sample_synthesis_input):
     call_count = 0
@@ -654,8 +669,9 @@ def test_21_table_numbers_deadlines_preserved_byte_for_byte():
     )
 
     prompt = provider._build_user_prompt(input_payload)
-    # The table text must be present byte-for-byte
-    assert verbatim_table_text in prompt
+    passage = next(line.partition(": ")[2] for line in prompt.splitlines()
+                   if line.startswith("Passage Content (quoted JSON string): "))
+    assert json.loads(passage) == verbatim_table_text
 
 
 # 22. Missing metadata (no title, no circular number, unlisted page) handled safely

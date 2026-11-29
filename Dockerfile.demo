@@ -1,34 +1,22 @@
-# Standalone Minimal Demo Container for Render Free (512MB RAM target)
-# Lexical-only BM25 mode; No PyTorch, SentenceTransformers, or PostgreSQL required.
-FROM python:3.12-slim
+# Corpus-free lexical API image for Render Free.
+FROM python:3.12.14-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f
 
 WORKDIR /app
 
-# Install minimal system dependencies (curl for healthcheck)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install slim Python dependencies
-COPY backend/requirements-demo.txt .
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements-demo.txt
+# Install the checksum-locked lexical API dependencies.
+COPY backend/requirements-api.lock .
+RUN python -m pip install --no-cache-dir --require-hashes -r requirements-api.lock
 
 # Create non-root application user
 RUN groupadd -g 10001 citenza && \
     useradd -u 10001 -g citenza -m -s /bin/bash citenza
 
 # Create data directories with permissions
-RUN mkdir -p /app/data/processed /app/data/indexes /app/data/uploads && \
+RUN mkdir -p /app/data/manifests /app/data/processed /app/data/indexes /app/data/uploads && \
     chown -R citenza:citenza /app/data
 
 # Copy application source code
 COPY --chown=citenza:citenza backend/app /app/app
-
-# Copy immutable snapshot assets and verified graph
-COPY --chown=citenza:citenza data/manifests /app/data/manifests
-COPY --chown=citenza:citenza data/indexes /app/data/indexes
-COPY --chown=citenza:citenza data/processed/manifest.json /app/data/processed/manifest.json
 
 # Configure runtime environment
 ENV PYTHONUNBUFFERED=1 \
@@ -37,7 +25,7 @@ ENV PYTHONUNBUFFERED=1 \
     PROCESSED_DIR=/app/data/processed \
     INDEXES_DIR=/app/data/indexes \
     RETRIEVAL_MODE=lexical_only \
-    APP_ENV=production \
+    APP_ENV=demo \
     SYNTHESIS_PROVIDER=mock \
     PORT=8000
 
@@ -46,6 +34,6 @@ USER citenza
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8000') + '/health', timeout=4).close()"]
 
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --limit-concurrency 16"]

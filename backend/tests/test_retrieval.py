@@ -149,13 +149,13 @@ def test_retrieval_service_over_processed_corpus():
     assert len(top_hit.text) > 0
 
 
-def test_graph_safety_separation_from_retrieval():
+def test_graph_safety_separation_from_retrieval(published_indexes):
     """
     Ensure lexical search scores are strictly informational relevance metrics
     and do not carry legal status assertions or automatic supersession flags.
     """
-    service = RetrievalService(processed_dir="data/processed")
-    res = service.search("ISO 27001 mandatory certification for Qualified REs", top_k=5)
+    service = RetrievalService(indexes_dir=published_indexes, retrieval_mode="lexical_only")
+    res = service.search("incident response coordination", collection_id="cisa_playbooks", top_k=5)
     assert res.total_results > 0
 
     for item in res.results:

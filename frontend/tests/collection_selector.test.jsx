@@ -39,9 +39,9 @@ test('1. QueryForm renders collection dropdown with populated collections', () =
     })
   );
 
-  assert.match(html, /Target Collection:/);
-  assert.match(html, /CISA Incident Response Playbooks \(cisa_playbooks\)/);
-  assert.match(html, /Acme Technical Handbook \(general_synthetic\)/);
+  assert.match(html, /for="collection-select"/);
+  assert.match(html, /value="cisa_playbooks"[^>]*>CISA Incident Response Playbooks/);
+  assert.match(html, /value="general_synthetic"[^>]*>Acme Technical Handbook/);
 });
 
 test('2. QueryForm adapts placeholders and labels for general collections', () => {
@@ -54,9 +54,9 @@ test('2. QueryForm adapts placeholders and labels for general collections', () =
     })
   );
 
-  assert.match(html, /Documentation Question \/ Search Topic/);
-  assert.match(html, /Include Archived \/ Superseded Versions:/);
-  assert.match(html, /Sample Queries \(Click to Populate\):/);
+  assert.match(html, /Research question/);
+  assert.match(html, /Include archived versions/);
+  assert.match(html, /Question starters/);
 });
 
 test('3. DisclosureBanner renders general_static disclosure without regulatory legal overclaims', () => {
@@ -139,8 +139,8 @@ test('5. ResultsPanel: GENERAL_STATIC supported answer has no SEBI-only corpus w
   );
 
   // Checks for generic and collection-aware descriptions
-  assert.match(html, /Verified Document Excerpts/);
-  assert.match(html, /Corpus Boundary:/);
+  assert.match(html, /aria-label="Supporting sources"/);
+  assert.match(html, /Operating strictly over Acme Cloud FinOps documents/);
 
   // Ensures SEBI-only wording is absent
   assert.doesNotMatch(html, /5-document SEBI CSCRF/);
@@ -182,8 +182,8 @@ test('6. ResultsPanel: GENERAL_STATIC controlled abstention replaces SEBI-specif
     })
   );
 
-  assert.match(html, /Abstention Reason:/);
-  assert.match(html, /Note: Abstention indicates no sufficiently relevant passages with verified textual provenance exist in Acme Cloud FinOps\./);
+  assert.match(html, /Insufficient evidence/);
+  assert.match(html, /No relevant passages identified in Acme Cloud FinOps\./);
 
   // Must not claim SEBI circular or 5-document indexed pilot corpus
   assert.doesNotMatch(html, /no relevant SEBI circular exists globally/);
@@ -233,8 +233,8 @@ test('7. ResultsPanel: General document results render cleanly with verified pro
     })
   );
 
-  assert.match(html, /Verified Document Excerpts/);
-  assert.match(html, /All returned excerpts mechanically verified for verbatim textual provenance/);
+  assert.match(html, /aria-label="Supporting sources"/);
+  assert.match(html, /Verbatim Excerpt Text \(Verified Mechanical Match\)/);
 });
 
 test('8. ResultsPanel: Missing collection context does not accidentally display SEBI-specific text', () => {
@@ -262,12 +262,12 @@ test('8. ResultsPanel: Missing collection context does not accidentally display 
   );
 
   // Should use neutral fallback, NOT SEBI circular claims
-  assert.match(html, /Note: Abstention indicates no sufficiently relevant passages with verified textual provenance exist in the selected collection\./);
+  assert.match(html, /No candidate passages retrieved\./);
   assert.doesNotMatch(html, /no relevant SEBI circular exists globally/);
   assert.doesNotMatch(html, /5-document SEBI CSCRF circular corpus/);
 });
 
-test('9. Header: GENERAL_STATIC displays Citenza avatar C, Citenza title, and collection name badge', () => {
+test('9. Header: GENERAL_STATIC displays the Citenza brand and active collection', () => {
   const html = renderToStaticMarkup(
     React.createElement(Header, {
       apiStatus: 'connected',
@@ -275,9 +275,8 @@ test('9. Header: GENERAL_STATIC displays Citenza avatar C, Citenza title, and co
     })
   );
 
-  assert.match(html, />C<\/div>/);
+  assert.match(html, /aria-label="Citenza dashboard"/);
   assert.match(html, /Citenza/);
-  assert.match(html, /Your documents\. Verified answers\./);
   assert.match(html, /Acme Technical Handbook/);
   assert.doesNotMatch(html, />SEBI<\/div>/);
   assert.doesNotMatch(html, /SEBI CSCRF Regulatory Intelligence Assistant/);
@@ -292,16 +291,15 @@ test('10. Header: Displays Citenza branding and collection badge for general col
     })
   );
 
-  assert.match(html, />C<\/div>/);
+  assert.match(html, /aria-label="Citenza dashboard"/);
   assert.match(html, /Citenza/);
-  assert.match(html, /Your documents\. Verified answers\./);
   assert.match(html, /CISA Incident Response Playbooks/);
   assert.doesNotMatch(html, />SEBI<\/div>/);
   assert.doesNotMatch(html, /SEBI CSCRF Regulatory Intelligence Assistant/);
   assert.doesNotMatch(html, /5-Doc Pilot/);
 });
 
-test('11. Header: Missing collection context displays Citenza branding and default badge', () => {
+test('11. Header: Missing collection context displays Citenza branding and workspace navigation', () => {
   const html = renderToStaticMarkup(
     React.createElement(Header, {
       apiStatus: 'connected',
@@ -309,10 +307,9 @@ test('11. Header: Missing collection context displays Citenza branding and defau
     })
   );
 
-  assert.match(html, />C<\/div>/);
+  assert.match(html, /aria-label="Citenza dashboard"/);
   assert.match(html, /Citenza/);
-  assert.match(html, /Your documents\. Verified answers\./);
-  assert.match(html, /Document Intelligence/);
+  assert.match(html, /aria-label="Workspace navigation"/);
   assert.doesNotMatch(html, />SEBI<\/div>/);
   assert.doesNotMatch(html, /5-Doc Pilot/);
 });

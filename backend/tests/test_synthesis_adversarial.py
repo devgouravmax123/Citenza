@@ -34,7 +34,7 @@ from app.api.v1.query import get_retrieval_service, get_safety_gate
 
 
 @pytest.fixture
-def client():
+def client(published_query_fixtures):
     return TestClient(app)
 
 

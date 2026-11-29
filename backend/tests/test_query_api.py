@@ -37,7 +37,7 @@ from app.schemas.retrieval import RetrievalResult, RetrievalResponse
 
 
 @pytest.fixture
-def client():
+def client(published_query_fixtures):
     return TestClient(app)
 
 

@@ -35,20 +35,20 @@ test('1. LandingPage: Sign In, Sign Up, and Guest CTAs are present and accessibl
   // Check buttons
   assert.match(html, /Sign In/);
   assert.match(html, /Sign Up/);
-  assert.match(html, /Create Free Account/);
+  assert.match(html, /Create an account/);
   assert.match(html, /Continue as Guest/);
 
   // Assert no hallucinations claim was replaced with evidence-grounded copy
   assert.doesNotMatch(html, /zero hallucinations/i);
-  assert.match(html, /evidence-grounded with controlled abstention/i);
+  assert.match(html, /gaps and partial answers made explicit/i);
   assert.doesNotMatch(html, /Zero Unverified Claims/i);
-  assert.match(html, /Deterministic Citation Verification/i);
+  assert.match(html, /Inspect the evidence/i);
 });
 
 // ----------------------------------------------------------------------------
 // Test 2: AuthModal - Login Mode
 // ----------------------------------------------------------------------------
-test('2. AuthModal: renders Login mode with email, password, forgot password link, and sign-in button', () => {
+test('2. AuthModal: legacy login shows required fields and leaves Firebase recovery unavailable', () => {
   const html = renderToStaticMarkup(
     React.createElement(AuthModal, { isOpen: true, onClose: () => {}, defaultMode: 'login' })
   );
@@ -56,7 +56,7 @@ test('2. AuthModal: renders Login mode with email, password, forgot password lin
   assert.match(html, /Sign In to Workspace/);
   assert.match(html, /Email Address/);
   assert.match(html, /Password/);
-  assert.match(html, /Forgot password\?/);
+  assert.doesNotMatch(html, /Forgot password\?/);
   assert.match(html, /Sign In/);
   assert.match(html, /Don(?:'|&#x27;)t have an account\?/);
 });

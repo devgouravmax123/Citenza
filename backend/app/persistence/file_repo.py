@@ -48,7 +48,14 @@ class FileDocumentRepository(DocumentRepository):
     def __init__(self, processed_dir: str | Path = "data/processed"):
         self.processed_dir = Path(processed_dir)
 
+    def tombstone(self, document_id: str) -> Path:
+        import hashlib
+        digest = hashlib.sha256(document_id.encode()).hexdigest()
+        return self.processed_dir / ".revoked" / digest
+
     def get_document(self, document_id: str, workspace_id: Optional[uuid.UUID] = None) -> Optional[DocumentRecord]:
+        if self.tombstone(document_id).exists():
+            return None
         doc_dir = self.processed_dir / document_id
         if not doc_dir.exists():
             return None
@@ -93,6 +100,8 @@ class FileDocumentRepository(DocumentRepository):
         return docs
 
     def save_document(self, document: DocumentRecord) -> None:
+        if self.tombstone(document.document_id).exists():
+            raise ValueError("Document revoked")
         doc_dir = self.processed_dir / document.document_id
         doc_dir.mkdir(parents=True, exist_ok=True)
         doc_file = doc_dir / "document.json"
@@ -115,6 +124,26 @@ class FileDocumentRepository(DocumentRepository):
             if doc.sha256 == sha256:
                 return doc
         return None
+
+    def delete_document(self, document_id: str, workspace_id: Optional[uuid.UUID] = None) -> bool:
+        doc_dir = self.processed_dir / document_id
+        if not doc_dir.exists():
+            return False
+        if workspace_id is not None:
+            existing = self.get_document(document_id, workspace_id=workspace_id)
+            if not existing:
+                return False
+        import shutil
+        try:
+            if doc_dir.resolve().parent != self.processed_dir.resolve():
+                return False
+            marker = self.tombstone(document_id)
+            marker.parent.mkdir(exist_ok=True)
+            marker.touch()
+            shutil.rmtree(doc_dir)
+            return True
+        except Exception:
+            return False
 
 
 class FileChunkRepository(ChunkRepository):

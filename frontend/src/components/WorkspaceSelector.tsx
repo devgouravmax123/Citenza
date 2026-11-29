@@ -1,7 +1,7 @@
-import { useState, useRef, useEffect } from 'react';
+import { lazy, Suspense, useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useWorkspace } from '../context/WorkspaceContext';
-import { WorkspaceManageModal } from './WorkspaceManageModal';
+const WorkspaceManageModal = lazy(() => import('./WorkspaceManageModal').then(module => ({ default: module.WorkspaceManageModal })));
 
 export function WorkspaceSelector() {
   const { isAuthenticated } = useAuth();
@@ -10,6 +10,7 @@ export function WorkspaceSelector() {
   const [modalTab, setModalTab] = useState<'collections' | 'documents' | 'members' | 'create_workspace'>('collections');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -39,11 +40,13 @@ export function WorkspaceSelector() {
 
   return (
     <>
-      <div className="relative" ref={dropdownRef}>
+      <div className="relative" ref={dropdownRef} onKeyDown={event => {
+        if (event.key === 'Escape' && isOpen) { event.stopPropagation(); setIsOpen(false); trigger.current?.focus(); }
+      }}>
         <button
+          ref={trigger}
           onClick={() => setIsOpen((prev) => !prev)}
           className="flex items-center gap-2 px-3 py-1.5 bg-slate-950/80 hover:bg-slate-900 border border-slate-800 rounded-lg text-xs font-medium text-slate-200 transition cursor-pointer"
-          aria-haspopup="true"
           aria-expanded={isOpen}
           title="Select active workspace"
         >
@@ -56,7 +59,7 @@ export function WorkspaceSelector() {
               : 'Select Workspace'}
           </span>
           {activeWorkspace?.current_user_role && (
-            <span className="px-1.5 py-0.2 rounded text-[10px] uppercase font-semibold bg-cyan-950/80 text-cyan-400 border border-cyan-800/60">
+            <span className="workspace-role px-1.5 py-0.2 rounded text-[10px] uppercase font-semibold bg-cyan-950/80 text-cyan-400 border border-cyan-800/60">
               {activeWorkspace.current_user_role}
             </span>
           )}
@@ -132,11 +135,11 @@ export function WorkspaceSelector() {
         )}
       </div>
 
-      <WorkspaceManageModal
+      {isModalOpen && <Suspense fallback={<p role="status">Opening workspace settings…</p>}><WorkspaceManageModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         defaultTab={modalTab}
-      />
+      /></Suspense>}
     </>
   );
 }

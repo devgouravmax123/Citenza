@@ -49,15 +49,15 @@ def test_render_blueprint_validity_and_spec():
     for token in forbidden_tokens:
         assert token not in content.lower(), f"Potential hardcoded secret or connection string found in render.yaml: {token}"
 
-    # Basic structural check
-    assert "name: sebi-rag-api-staging" in content
-    assert "name: sebi-rag-worker-staging" in content
-    assert "rootDir: backend" in content
-    assert "startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT" in content
-    assert "startCommand: python -m app.ingestion.worker" in content
+    assert content.count("- type: web") == 1
+    assert "- type: worker" not in content
+    assert "plan: free" in content
     assert "healthCheckPath: /health" in content
-    assert "pip install -r requirements.txt" in content
+    assert "--require-hashes -r backend/requirements-api.lock" in content
+    assert "--limit-concurrency 16" in content
+    assert "value: render-free" in content
     assert "sync: false" in content
+
 
 
 # ---------------------------------------------------------------------------
@@ -73,9 +73,9 @@ def test_vercel_json_root_and_frontend_specs():
 
     root_config = json.loads(root_vercel.read_text(encoding="utf-8"))
     assert root_config.get("framework") == "vite"
-    assert root_config.get("rootDirectory") == "frontend"
-    assert root_config.get("buildCommand") == "npm run build"
-    assert root_config.get("outputDirectory") == "dist"
+    assert root_config.get("installCommand") == "npm --prefix frontend ci"
+    assert root_config.get("buildCommand") == "npm --prefix frontend run build"
+    assert root_config.get("outputDirectory") == "frontend/dist"
     assert len(root_config.get("rewrites", [])) > 0
     assert root_config["rewrites"][0]["destination"] == "/index.html"
 

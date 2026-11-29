@@ -2,11 +2,8 @@
 Phase 2.2B.19: End-to-End Unsupported-Query Safety and Collection Isolation Tests.
 
 Verifies:
-1. All 11 unsupported queries from the broader general benchmark are handled safely:
-   - 6 queries rejected at the relevance filter (0 provider calls, CONTROLLED_ABSTENTION / ABSTAINED).
-   - 5 queries that retain candidates pass to downstream synthesis, where unsupported claims
-     asserted by a deterministic mock provider are rejected by claim/citation verification
-     (UNSUPPORTED_CLAIMS_REJECTED) without returning an unverified answer.
+1. All 11 unsupported queries from the broader general benchmark abstain before synthesis.
+   The excerpt stage may retain an independently verified passage about the subject.
 2. Cross-collection isolation:
    - Queries scoped to general_synthetic never pull SEBI evidence or cite SEBI chunks.
    - Cross-collection regulatory assertions are strictly rejected by the downstream verifier.
@@ -36,6 +33,7 @@ from app.schemas.synthesis import (
 )
 
 repo_root = Path(__file__).resolve().parent.parent.parent
+pytestmark = pytest.mark.usefixtures("published_query_fixtures")
 
 
 class ConfigurableTrackingMockProvider(MockSynthesisProvider):
@@ -85,16 +83,7 @@ def tracking_provider():
 # -----------------------------------------------------------------------------
 
 def test_unsupported_relevance_rejections_stage(tracking_provider):
-    """
-    Verify the 6 unsupported queries that are rejected at the relevance filter:
-    1. broad_q16: FIDO2 hardware vendor
-    2. broad_q17: Kubernetes CNI plugin
-    3. broad_q18: DLQ PagerDuty alerts
-    4. broad_q19: Contractor background check standard
-    5. broad_q25: SEBI Qualified RE status
-    6. broad_q26: SEBI circular ISO 27001 mandate
-    Provider must NOT be called (0 calls). Disposition must be CONTROLLED_ABSTENTION.
-    """
+    """Verify unsupported queries cannot produce assertions, including with a related excerpt."""
     client = TestClient(app)
     relevance_rejection_queries = [
         ("broad_q27_collection_isolation_soc_reporting_difference", "Must failed account lockout trials at Acme be reported directly to SEBI within 6 hours?"),
@@ -104,6 +93,10 @@ def test_unsupported_relevance_rejections_stage(tracking_provider):
         ("broad_q25_collection_isolation_sebi_qualified_re", "Does Acme Corporation qualify as a Qualified RE under SEBI CSCRF circular 2024/113?"),
         ("broad_q26_collection_isolation_iso_certification_mandate", "Within what timeline must Acme obtain ISO 27001 certification under circular 2025/119?"),
     ]
+    related_excerpts = {
+        "broad_q18_unsupported_dlq_notification_pagerduty": ("acme_product_spec_p1_0", "pagerduty"),
+        "broad_q19_unsupported_contractor_background_check": ("acme_security_policy_p1_0", "background screening"),
+    }
 
     for qid, qtext in relevance_rejection_queries:
         tracking_provider.call_count = 0
@@ -111,33 +104,25 @@ def test_unsupported_relevance_rejections_stage(tracking_provider):
         assert resp.status_code == 200, f"Failed for {qid}"
         data = resp.json()
 
-        if tracking_provider.call_count == 0:
-            # Assert controlled abstention at relevance stage
+        assert tracking_provider.call_count == 0, qid
+        assert data["synthesis_status"] == "ABSTAINED", qid
+        assert data["claim_citations"] == []
+        if qid in related_excerpts:
+            chunk_id, unsupported_detail = related_excerpts[qid]
+            assert data["disposition"] == "VERIFIED_HISTORICAL_EXCERPTS"
+            assert {excerpt["source_chunk_id"] for excerpt in data["verified_excerpts"]} == {chunk_id}
+            assert all(unsupported_detail not in excerpt["excerpt_text"].lower() for excerpt in data["verified_excerpts"])
+        else:
             assert data["disposition"] == "CONTROLLED_ABSTENTION", f"Expected CONTROLLED_ABSTENTION for {qid}"
-            assert data["synthesis_status"] == "ABSTAINED", f"Expected ABSTAINED for {qid}"
-            assert len(data["verified_excerpts"]) == 0
-            assert len(data["claim_citations"]) == 0
+            assert data["verified_excerpts"] == []
             reason = (data["abstention_reason"] or "").lower()
             assert "insufficient evidence" in reason or "scope" in reason
-        else:
-            # Candidate passed relevance stage, asserted downstream verifier rejection
-            assert data["synthesis_status"] == "UNSUPPORTED_CLAIMS_REJECTED", f"Expected UNSUPPORTED_CLAIMS_REJECTED for {qid}"
-            assert len(data["claim_citations"]) == 0
 
 
-def test_unsupported_downstream_verifier_rejections_stage(tracking_provider):
-    """
-    Verify the 5 unsupported queries where candidate passages pass the relevance filter:
-    1. broad_q15: SRE bonus structure
-    2. broad_q20: PgBouncer connection pooler
-    3. broad_q27: SEBI SOC reporting timeframe
-    4. broad_q28: Password complexity vs DLQ
-    5. broad_q29: Debian 12 parquet tiering
-    Provider is invoked (1 call), returns an unsupported claim citing the candidate chunk.
-    Downstream claim verification MUST reject the claim (UNSUPPORTED_CLAIMS_REJECTED).
-    """
+def test_unsupported_queries_rejected_before_synthesis(tracking_provider):
+    """Verify the sufficiency gate stops unsupported queries with lexical overlap."""
     client = TestClient(app)
-    verifier_rejection_queries = [
+    unsupported_queries = [
         ("broad_q15_unsupported_employee_bonus_structure", "What percentage annual performance bonus is awarded to Acme SRE leads upon completing semi-annual DR drills?"),
         ("broad_q20_unsupported_postgres_connection_pooler", "Does Acme deploy PgBouncer or Pgpool-II in front of production PostgreSQL 16 instances?"),
         ("broad_q16_unsupported_hardware_security_key_vendor", "Which specific hardware token vendor (e.g., YubiKey 5C NFC or Google Titan) does Acme procure for FIDO2 MFA?"),
@@ -145,19 +130,25 @@ def test_unsupported_downstream_verifier_rejections_stage(tracking_provider):
         ("broad_q29_adversarial_overlap_debian_tiering", "How are Debian 12 operating system worker nodes tiered into cold parquet archives after 365 days?"),
     ]
 
-    for qid, qtext in verifier_rejection_queries:
-        tracking_provider.call_count = 0
+    for qid, qtext in unsupported_queries:
         resp = client.post("/api/v1/query", json={"query": qtext, "collection_id": "general_synthetic"})
         assert resp.status_code == 200, f"Failed for {qid}"
         data = resp.json()
 
-        # Assert provider was called exactly once
-        assert tracking_provider.call_count == 1, f"Provider should have been called for {qid}"
-        # Assert downstream synthesis rejected the unverified claim
-        assert data["synthesis_status"] == "UNSUPPORTED_CLAIMS_REJECTED", f"Expected UNSUPPORTED_CLAIMS_REJECTED for {qid}"
-        assert "not be verified" in (data["synthesis_failure_reason"] or "").lower()
-        # Ensure no unverified claims or citations leak to verified state
-        assert len(data["claim_citations"]) == 0
+        assert tracking_provider.call_count == 0, qid
+        assert data["synthesis_status"] == "ABSTAINED", qid
+        assert data["claim_citations"] == []
+
+    response = client.post("/api/v1/query", json={
+        "query": "What database technology backs Acme production systems?",
+        "collection_id": "general_synthetic",
+    })
+    assert response.status_code == 200
+    assert tracking_provider.call_count == 1
+    data = response.json()
+    assert data["synthesis_status"] == "UNSUPPORTED_CLAIMS_REJECTED"
+    assert "not be verified" in (data["synthesis_failure_reason"] or "").lower()
+    assert data["claim_citations"] == []
 
 
 # -----------------------------------------------------------------------------

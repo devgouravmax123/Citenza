@@ -1046,6 +1046,26 @@ async def test_20_api_upload_document_endpoint_integration(monkeypatch, tmp_path
     auth_ctx = WorkspaceAuthContext(workspace=workspace, membership=membership, user=user)
 
     added_objects = []
+    events = []
+    save_upload = adapter.save_upload_stream
+
+    def reserve(db, workspace_id, collection_id, document_id):
+        assert (workspace_id, collection_id) == (ws_id, col_id)
+        events.append(("reserve", document_id))
+
+    def save(**kwargs):
+        events.append(("store", kwargs["document_id"]))
+        return save_upload(**kwargs)
+
+    def finish(db, document_id):
+        doc, job = added_objects
+        assert isinstance(doc, RegulatoryDocumentModel) and doc.id == document_id
+        assert isinstance(job, IngestionJobModel) and job.document_id == document_id
+        events.append(("finish", document_id))
+
+    monkeypatch.setattr("app.api.v1.collections.reserve_upload", reserve)
+    monkeypatch.setattr("app.api.v1.collections.finish_upload", finish)
+    monkeypatch.setattr(adapter, "save_upload_stream", save)
 
     class MockQuery:
         def __init__(self, model):
@@ -1076,10 +1096,12 @@ async def test_20_api_upload_document_endpoint_integration(monkeypatch, tmp_path
             pass
 
         def commit(self):
-            pass
+            events.append(("commit", added_objects[0].id))
 
-        def refresh(self, obj):
-            pass
+        def refresh(self, obj, *, with_for_update=False):
+            if obj is col:
+                assert with_for_update
+                events.append(("lock", col.id))
 
         def rollback(self):
             pass
@@ -1104,6 +1126,9 @@ async def test_20_api_upload_document_endpoint_integration(monkeypatch, tmp_path
     assert resp.collection_id == col_id
     assert resp.workspace_id == ws_id
     assert resp.source_url.startswith("s3://") or resp.source_url.startswith("upload://")
+    assert events == [("lock", col.id)] + [
+        (operation, resp.document_id) for operation in ("reserve", "store", "finish", "commit")
+    ]
 
     # Confirm object was saved in storage adapter
     assert adapter.exists(resp.source_url)

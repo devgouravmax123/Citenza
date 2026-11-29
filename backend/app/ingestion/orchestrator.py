@@ -296,6 +296,24 @@ class IngestionOrchestrator:
                     "Every ingestion job must specify an explicit collection_id or map to a known collection identity."
                 )
 
+            # Pre-flight check: verify document has not been deleted while queued
+            if job.document_id:
+                try:
+                    from app.persistence.file_repo import FileDocumentRepository
+                    if isinstance(self.doc_repo, FileDocumentRepository):
+                        revoked = self.doc_repo.tombstone(job.document_id).exists()
+                    else:
+                        revoked = self.doc_repo.get_document(job.document_id) is None
+                    if revoked:
+                        # If the document record was deleted from the repository, abort immediately
+                        raise NonRetryableIngestionError(
+                            f"Target document '{job.document_id}' was deleted while queued; aborting ingestion job '{job_id}'."
+                        )
+                except NonRetryableIngestionError:
+                    raise
+                except Exception as check_err:
+                    logger.debug(f"Pre-flight document check for job '{job_id}': {check_err}")
+
             # Stage 1: Downloading / Sourcing
             _update_stage(ProcessingStage.DOWNLOADING)
             is_local_upload = (
@@ -567,7 +585,7 @@ class IngestionOrchestrator:
                         version_number=target_version,
                         sha256_hash=sha256,
                         source_url=source_url,
-                        storage_path=str(downloaded_file),
+                        storage_path=source_url if is_local_upload else str(downloaded_file),
                         issue_date=None,
                         effective_date=None,
                     )
@@ -673,6 +691,18 @@ class IngestionOrchestrator:
 
                 # Stage 7: Indexing & Publication
                 _update_stage(ProcessingStage.INDEXING)
+
+                # Pre-publication check: ensure document has not been deleted while processing
+                if doc_id:
+                    try:
+                        if self.doc_repo.get_document(doc_id) is None:
+                            raise NonRetryableIngestionError(
+                                f"Document '{doc_id}' was deleted while processing; aborting snapshot publication."
+                            )
+                    except NonRetryableIngestionError:
+                        raise
+                    except Exception as pre_pub_err:
+                        logger.debug(f"Pre-publication document check: {pre_pub_err}")
 
                 if self.publish_snapshots:
                     collection_to_publish = authoritative_collection
@@ -962,6 +992,17 @@ class IngestionWorker:
         if self._stop_event.is_set():
             return None
 
+        from app.persistence.postgres import PostgresStorageRepositoryFactory
+        if isinstance(self.factory, PostgresStorageRepositoryFactory):
+            from app.services.erasure import clean_one, clean_abandoned_upload
+            for _ in range(5):
+                reconciled = clean_abandoned_upload(self.factory)
+                erased = clean_one(self.factory)
+                if not reconciled and not erased:
+                    break
+                if self._stop_event.is_set():
+                    return None
+
         now_ts = time.time()
         if now_ts - self._last_stale_recovery >= self.stale_recovery_interval_seconds:
             try:
@@ -998,18 +1039,9 @@ class IngestionWorker:
                 logger.warning(f"Could not hydrate job record for {claimed.job_id}: {e}")
 
             if job_rec is None:
-                from app.schemas.document import resolve_collection_identity
-                inferred_col = resolve_collection_identity(claimed.document_id) if claimed.document_id else None
-                job_rec = IngestionJobRecord(
-                    id=claimed.job_id,
-                    source_url=claimed.source_url,
-                    idempotency_key=f"key_{claimed.job_id}",
-                    document_id=claimed.document_id,
-                    collection_id=inferred_col or "general_synthetic",
-                    status=JobStatus.PROCESSING,
-                    stage=ProcessingStage.PENDING,
-                )
-            logger.info(f"Worker {self.worker_id} claimed job {claimed.job_id} (URL: {claimed.source_url})")
+                # A revoked job must never be reconstructed outside its original scope.
+                return None
+            logger.info(f"Worker {self.worker_id} claimed job {claimed.job_id} ")
             with self._active_job_lock:
                 self._current_job_id = claimed.job_id
             try:
@@ -1027,7 +1059,7 @@ class IngestionWorker:
             if not job:
                 return None
 
-            logger.info(f"Worker {self.worker_id} claimed job {job.id} (URL: {job.source_url})")
+            logger.info(f"Worker {self.worker_id} claimed job {job.id} ")
             with self._active_job_lock:
                 self._current_job_id = job.id
             try:
@@ -1047,13 +1079,13 @@ class IngestionWorker:
         Returns the number of jobs processed.
         """
         processed_count = 0
-        start_time = time.time()
+        start_time = time.monotonic()
         while not self._stop_event.is_set():
             if max_jobs is not None and processed_count >= max_jobs:
                 logger.info(f"Worker {self.worker_id} processed requested max_jobs limit ({max_jobs}). Stopping loop.")
                 break
 
-            if timeout_seconds is not None and (time.time() - start_time) >= timeout_seconds:
+            if timeout_seconds is not None and (time.monotonic() - start_time) >= timeout_seconds:
                 logger.info(f"Worker {self.worker_id} reached execution timeout ({timeout_seconds}s). Stopping loop.")
                 break
 

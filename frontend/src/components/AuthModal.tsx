@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { keepDialogFocus } from './dialogKeyboard';
 import { useAuth } from '../context/AuthContext';
+import { isFirebaseClientConfigured } from '../api/firebase';
 
 export type AuthModalMode = 'login' | 'signup' | 'verify-email' | 'forgot-password' | 'link-legacy';
 
@@ -54,40 +56,23 @@ export function AuthModal({ isOpen, onClose, defaultMode = 'login' }: AuthModalP
     return () => clearTimeout(timer);
   }, [resendCooldown]);
 
-  const modalRef = useRef<HTMLDivElement>(null);
-
-  // Lock background scroll when modal is open
+  const modalRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (!isOpen) return;
+    const dialog = modalRef.current;
+    if (!isOpen || !dialog) return;
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    dialog.showModal();
     return () => {
+      if (dialog.open) dialog.close();
       document.body.style.overflow = originalOverflow;
     };
-  }, [isOpen]);
-
-  // Close on Escape key press
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  // Focus modal container on open for keyboard accessibility
-  useEffect(() => {
-    if (isOpen) {
-      modalRef.current?.focus();
-    }
   }, [isOpen]);
 
   if (!isOpen) return null;
 
   const targetEmail = pendingVerificationEmail || email;
+  const firebaseConfigured = isFirebaseClientConfigured();
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -151,9 +136,12 @@ export function AuthModal({ isOpen, onClose, defaultMode = 'login' }: AuthModalP
           password,
           full_name: fullName.trim() || undefined,
         });
-        // Transition to email verification view
-        setMode('verify-email');
-        setResendCooldown(60);
+        if (firebaseConfigured) {
+          setMode('verify-email');
+          setResendCooldown(60);
+        } else {
+          closeDialog();
+        }
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Authentication failed.';
@@ -209,21 +197,15 @@ export function AuthModal({ isOpen, onClose, defaultMode = 'login' }: AuthModalP
     }
   };
 
+  function closeDialog() {
+    modalRef.current?.close();
+    onClose();
+  }
   const modalContent = (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-hidden p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={modalRef}
-        tabIndex={-1}
-        className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-4 sm:p-6 flex flex-col gap-3.5 sm:gap-4 text-slate-100 max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] min-h-0 overflow-hidden outline-none"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="auth-modal-title"
-      >
+    <dialog ref={modalRef} className="auth-dialog" aria-labelledby="auth-modal-title" onKeyDown={keepDialogFocus}
+      onCancel={event => { event.preventDefault(); closeDialog(); }}
+      onClick={event => { if (event.target === event.currentTarget) closeDialog(); }}>
+      <div className="p-5 sm:p-6 flex flex-col gap-4">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-3 sm:pb-4 shrink-0">
           <h2 id="auth-modal-title" className="text-lg font-semibold tracking-tight text-white">
@@ -234,8 +216,8 @@ export function AuthModal({ isOpen, onClose, defaultMode = 'login' }: AuthModalP
             {mode === 'link-legacy' && 'Link Existing Workspace'}
           </h2>
           <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-200 transition p-1 rounded-lg cursor-pointer"
+            onClick={closeDialog}
+            className="icon-button"
             aria-label="Close authentication modal"
           >
             ✕
@@ -245,16 +227,12 @@ export function AuthModal({ isOpen, onClose, defaultMode = 'login' }: AuthModalP
         {/* Content Body - Single Scroll Region */}
         <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-4 text-sm">
           {/* Alerts */}
-        {errorMessage && (
-          <div className="p-3 bg-rose-950/70 border border-rose-800/80 rounded-xl text-rose-300 text-xs">
-            {errorMessage}
-          </div>
-        )}
-        {successMessage && (
-          <div className="p-3 bg-emerald-950/70 border border-emerald-800/80 rounded-xl text-emerald-300 text-xs">
-            {successMessage}
-          </div>
-        )}
+        <div role="alert" className={errorMessage ? 'p-3 bg-rose-950/70 border border-rose-800/80 rounded-xl text-rose-300 text-xs' : 'sr-only'}>
+          {errorMessage}
+        </div>
+        <div role="status" className={successMessage ? 'p-3 bg-emerald-950/70 border border-emerald-800/80 rounded-xl text-emerald-300 text-xs' : 'sr-only'}>
+          {successMessage}
+        </div>
 
         {/* View: Verify Email */}
         {mode === 'verify-email' && (
@@ -414,6 +392,7 @@ export function AuthModal({ isOpen, onClose, defaultMode = 'login' }: AuthModalP
                 <input
                   id="auth-fullname"
                   type="text"
+                  autoComplete="name"
                   placeholder="Ada Lovelace"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
@@ -430,6 +409,7 @@ export function AuthModal({ isOpen, onClose, defaultMode = 'login' }: AuthModalP
               <input
                 id="auth-email"
                 type="email"
+                autoComplete="email"
                 placeholder="user@example.com"
                 required
                 value={email}
@@ -444,7 +424,7 @@ export function AuthModal({ isOpen, onClose, defaultMode = 'login' }: AuthModalP
                 <label className="text-xs font-medium text-slate-300" htmlFor="auth-password">
                   Password <span className="text-cyan-400">*</span>
                 </label>
-                {mode === 'login' && (
+                {mode === 'login' && firebaseConfigured && (
                   <button
                     type="button"
                     onClick={() => {
@@ -461,6 +441,7 @@ export function AuthModal({ isOpen, onClose, defaultMode = 'login' }: AuthModalP
               <input
                 id="auth-password"
                 type="password"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 placeholder="••••••••••••"
                 required
                 value={password}
@@ -525,7 +506,7 @@ export function AuthModal({ isOpen, onClose, defaultMode = 'login' }: AuthModalP
         )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 
   if (typeof document !== 'undefined' && document.body) {

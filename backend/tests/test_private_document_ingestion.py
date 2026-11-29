@@ -44,7 +44,7 @@ from app.main import app
 from app.models.auth import UserModel, WorkspaceModel, WorkspaceMembershipModel
 from app.models.collection import CollectionModel
 from app.persistence.models import IngestionJobModel, RegulatoryDocumentModel
-from app.api.deps import get_db_session
+from app.api.deps import get_db_session, get_db_session_optional
 from app.storage.local import LocalStorageAdapter
 from app.ingestion.orchestrator import IngestionOrchestrator
 from app.retrieval.dense_embedder import DenseEmbedder
@@ -119,17 +119,17 @@ def db_session(db_engine):
 
 
 @pytest.fixture
-def client(db_session):
+def client(db_session, monkeypatch):
     def _override_get_db_session():
         try:
             yield db_session
         finally:
             pass
 
-    app.dependency_overrides[get_db_session] = _override_get_db_session
+    monkeypatch.setitem(app.dependency_overrides, get_db_session, _override_get_db_session)
+    monkeypatch.setitem(app.dependency_overrides, get_db_session_optional, _override_get_db_session)
     with TestClient(app) as test_client:
         yield test_client
-    app.dependency_overrides.clear()
 
 
 def create_user_and_token(client: TestClient, email: str) -> dict:

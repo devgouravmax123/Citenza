@@ -15,6 +15,8 @@ import jwt
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
+from app.services.erasure import reserve_upload, finish_upload, upload_digest, upload_key
+from app.core.request_work import bounded_request
 from app.core.config import Settings, get_settings
 from app.core.auth import decode_access_token
 from app.api.deps import get_db_session_optional
@@ -57,6 +59,18 @@ def get_guest_session_context(
     settings: Settings = Depends(get_settings),
     db: Optional[Session] = Depends(get_db_session_optional),
 ) -> tuple[str, Dict[str, Any]]:
+    return _guest_context(credentials, settings, db, allow_revoked=False)
+
+
+def termination_context(
+    credentials: Optional[HTTPAuthorizationCredentials] = Security(http_bearer),
+    settings: Settings = Depends(get_settings),
+    db: Optional[Session] = Depends(get_db_session_optional),
+):
+    return _guest_context(credentials, settings, db, allow_revoked=True)
+
+
+def _guest_context(credentials, settings, db, *, allow_revoked):
     """
     Validates the ephemeral guest session from the Bearer token.
     Fails closed with HTTP 401 if the token is missing, expired, or deactivated.
@@ -108,7 +122,7 @@ def get_guest_session_context(
             db_sess = db.query(GuestSessionModel).filter(
                 GuestSessionModel.id == sess_uuid,
                 GuestSessionModel.session_token_hash == token_hash,
-            ).first()
+            ).with_for_update().first()
 
             if not db_sess:
                 raise HTTPException(
@@ -116,7 +130,7 @@ def get_guest_session_context(
                     detail="Guest session not found or terminated.",
                 )
 
-            if not db_sess.is_active:
+            if not db_sess.is_active and not allow_revoked:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Guest session has been terminated and its temporary data deleted.",
@@ -150,7 +164,7 @@ def get_guest_session_context(
                     db.rollback()
                 except Exception:
                     pass
-            logger.warning(f"Database lookup failed for guest session, falling back to memory: {e}")
+            raise HTTPException(503, "Guest authorization is temporarily unavailable.") from None
 
     # Memory fallback
     mem_sess = _memory_guest_sessions.get(session_id_str)
@@ -236,7 +250,7 @@ def create_guest_session(
         except Exception as e:
             if db:
                 db.rollback()
-            logger.warning(f"Could not persist guest session to DB, using memory: {e}")
+            raise HTTPException(503, "Guest session registration failed.") from None
 
     # In-memory cache
     _memory_guest_sessions[session_id_str] = {
@@ -299,7 +313,7 @@ def get_guest_session_status(
     summary="End guest session and permanently delete all temporary session data",
 )
 def terminate_guest_session(
-    auth_ctx: tuple[str, Dict[str, Any]] = Depends(get_guest_session_context),
+    auth_ctx: tuple[str, Dict[str, Any]] = Depends(termination_context),
     settings: Settings = Depends(get_settings),
     db: Optional[Session] = Depends(get_db_session_optional),
 ) -> GuestSessionTerminationResponse:
@@ -317,10 +331,10 @@ def terminate_guest_session(
     return GuestSessionTerminationResponse(
         session_id=session_id,
         is_active=False,
-        cleaned_up=True,
+        cleaned_up=res["cleaned_up"],
         deleted_documents_count=res["deleted_documents_count"],
         deleted_bytes=res["deleted_bytes"],
-        message="Session ended. All temporary files, collections, and query history have been deleted from the server.",
+        message="Session ended." if res["cleaned_up"] else "Session revoked. Cleanup pending.",
     )
 
 
@@ -403,7 +417,8 @@ def create_guest_collection(
     quotas = GuestQuotas()
 
     existing_collections = _memory_guest_collections.get(session_id, [])
-    if len(existing_collections) >= quotas.max_collections:
+    collection_count = sess_data["collections_count"] if db is not None else len(existing_collections)
+    if collection_count >= quotas.max_collections:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Guest quota exceeded: Guests can create at most {quotas.max_collections} temporary collection. Sign up for persistent unlimited collections.",
@@ -421,11 +436,7 @@ def create_guest_collection(
         "created_at": created_at,
         "is_temporary": True,
     }
-    existing_collections.append(col_obj)
-    _memory_guest_collections[session_id] = existing_collections
 
-    # Update quota counter
-    sess_data["collections_count"] = len(existing_collections)
     if db is not None:
         try:
             ensure_guest_workspace(db, session_id)
@@ -445,12 +456,16 @@ def create_guest_collection(
 
             db_sess = db.query(GuestSessionModel).filter(GuestSessionModel.id == uuid.UUID(session_id)).first()
             if db_sess:
-                db_sess.collections_count = len(existing_collections)
+                db_sess.collections_count = collection_count + 1
             db.commit()
         except Exception as e:
             if db:
                 db.rollback()
-            logger.warning(f"Error persisting guest collection in DB: {e}")
+            raise HTTPException(503, "Guest collection registration failed.") from None
+
+    existing_collections.append(col_obj)
+    _memory_guest_collections[session_id] = existing_collections
+    sess_data["collections_count"] = collection_count + 1
 
     return GuestCollectionResponse(**col_obj)
 
@@ -505,7 +520,8 @@ def list_guest_collections(
     status_code=status.HTTP_202_ACCEPTED,
     summary="Upload a PDF document to temporary guest storage",
 )
-async def upload_guest_document(
+@bounded_request
+def upload_guest_document(
     collection_id: str = Form(...),
     file: UploadFile = File(...),
     title: Optional[str] = Form(None),
@@ -522,8 +538,32 @@ async def upload_guest_document(
     session_id, sess_data = auth_ctx
     quotas = GuestQuotas()
 
+    if collection_id != get_guest_canonical_collection_id(session_id):
+        raise HTTPException(404, "Guest collection not found.")
     docs = _memory_guest_documents.get(session_id, [])
-    if len(docs) >= quotas.max_documents:
+    count = len(docs)
+    used_bytes = sess_data.get("bytes_uploaded", 0)
+    if db is not None:
+        locked = db.query(GuestSessionModel).filter_by(id=uuid.UUID(session_id)).with_for_update().populate_existing().one()
+        if not locked.is_active or locked.expires_at <= datetime.now(timezone.utc):
+            raise HTTPException(401, "Guest session expired or revoked.")
+        count, used_bytes = locked.documents_count, locked.bytes_uploaded
+    guest_ws_id = get_guest_workspace_id(session_id)
+    upload_size, digest = upload_digest(file.file, quotas.max_upload_bytes)
+    if db is not None:
+        owned_collection = db.query(CollectionModel).filter_by(id=collection_id, workspace_id=guest_ws_id).first()
+        if owned_collection is None:
+            raise HTTPException(404, "Guest collection not found.")
+        existing = db.query(IngestionJobModel).filter_by(
+            workspace_id=guest_ws_id, collection_id=collection_id, sha256=digest
+        ).first()
+        if existing:
+            return GuestUploadResponse(job_id=str(existing.id), document_id=existing.document_id,
+                                       collection_id=collection_id, status=existing.status,
+                                       message="Identical document already registered.")
+    if used_bytes + upload_size > quotas.max_upload_bytes:
+        raise HTTPException(413, "Guest upload byte quota exceeded.")
+    if count >= quotas.max_documents:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Guest quota reached: Guests can upload at most {quotas.max_documents} documents. Create a free account for unlimited document ingestion.",
@@ -538,7 +578,8 @@ async def upload_guest_document(
 
     storage_adapter = get_storage_adapter(settings)
     doc_id = f"guest_doc_{uuid.uuid4().hex}"
-    guest_ws_id = get_guest_workspace_id(session_id)
+    if db is not None:
+        reserve_upload(db, guest_ws_id, collection_id, doc_id)
 
     try:
         save_res = storage_adapter.save_upload_stream(
@@ -568,8 +609,7 @@ async def upload_guest_document(
         "created_at": datetime.now(timezone.utc).isoformat(),
         "is_published": False,
     }
-    docs.append(doc_record)
-    _memory_guest_documents[session_id] = docs
+
 
     job_record = {
         "id": job_id,
@@ -581,30 +621,11 @@ async def upload_guest_document(
         "error_message": "Document queued. Ingestion worker required for background chunking and index publication.",
     }
     jobs = _memory_guest_jobs.get(session_id, [])
-    jobs.append(job_record)
-    _memory_guest_jobs[session_id] = jobs
 
-    # Update session usage counters
-    sess_data["documents_count"] = len(docs)
-    sess_data["bytes_uploaded"] = sess_data.get("bytes_uploaded", 0) + save_res.byte_count
+
 
     if db is not None:
         try:
-            ensure_guest_workspace(db, session_id)
-
-            db_col = db.query(CollectionModel).filter(CollectionModel.id == collection_id).first()
-            if not db_col:
-                db_col = CollectionModel(
-                    id=collection_id,
-                    workspace_id=guest_ws_id,
-                    name=collection_id,
-                    policy_name="general_static",
-                    is_system=False,
-                    is_public=False,
-                )
-                db.add(db_col)
-                db.flush()
-
             db_doc = db.query(RegulatoryDocumentModel).filter(RegulatoryDocumentModel.id == doc_id).first()
             if not db_doc:
                 db_doc = RegulatoryDocumentModel(
@@ -620,29 +641,37 @@ async def upload_guest_document(
             db_job = IngestionJobModel(
                 id=job_uuid,
                 source_url=save_res.source_uri,
-                idempotency_key=f"guest_upload_{save_res.sha256[:16]}_{job_uuid.hex[:8]}",
+                idempotency_key=upload_key(guest_ws_id, collection_id, digest),
                 document_id=doc_id,
                 workspace_id=guest_ws_id,
                 collection_id=collection_id,
                 sha256=save_res.sha256,
-                file_size_bytes=save_res.byte_count,
                 status="queued",
                 stage="pending",
                 attempt_count=0,
                 max_attempts=3,
             )
             db.add(db_job)
+            finish_upload(db, doc_id)
 
             db_sess = db.query(GuestSessionModel).filter(GuestSessionModel.id == uuid.UUID(session_id)).first()
             if db_sess:
-                db_sess.documents_count = len(docs)
-                db_sess.bytes_uploaded = sess_data["bytes_uploaded"]
+                db_sess.documents_count = count + 1
+                db_sess.bytes_uploaded = used_bytes + save_res.byte_count
 
             db.commit()
         except Exception as e:
             if db:
                 db.rollback()
-            logger.warning(f"Error persisting guest upload records to DB: {e}")
+            # Reservation survives rollback, including an ambiguous commit outcome.
+            raise HTTPException(503, "Document registration failed.") from None
+
+    docs.append(doc_record)
+    _memory_guest_documents[session_id] = docs
+    jobs.append(job_record)
+    _memory_guest_jobs[session_id] = jobs
+    sess_data["documents_count"] = count + 1
+    sess_data["bytes_uploaded"] = used_bytes + save_res.byte_count
 
     return GuestUploadResponse(
         job_id=job_id,
@@ -862,6 +891,6 @@ def record_guest_query(
         except Exception as e:
             if db:
                 db.rollback()
-            logger.warning(f"Error persisting guest history in DB: {e}")
+            raise HTTPException(503, "Guest history registration failed.") from None
 
     return {"status": "ok"}

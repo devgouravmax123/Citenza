@@ -36,7 +36,7 @@ from app.models.auth import UserModel, WorkspaceModel, WorkspaceMembershipModel
 from app.models.collection import CollectionModel
 from app.persistence.models import IngestionJobModel, RegulatoryDocumentModel
 from app.persistence.worker_procedure_repo import PostgresWorkerProcedureRepository
-from app.api.deps import get_db_session
+from app.api.deps import get_db_session, get_db_session_optional
 
 from tests.db_test_guard import get_approved_test_db_url
 
@@ -71,7 +71,7 @@ def db_session(db_engine):
 
 
 @pytest.fixture
-def client(db_session):
+def client(db_session, monkeypatch):
     """Provides a TestClient with overridden database session."""
     def _override_get_db_session():
         try:
@@ -79,10 +79,10 @@ def client(db_session):
         finally:
             pass
 
-    app.dependency_overrides[get_db_session] = _override_get_db_session
+    monkeypatch.setitem(app.dependency_overrides, get_db_session, _override_get_db_session)
+    monkeypatch.setitem(app.dependency_overrides, get_db_session_optional, _override_get_db_session)
     with TestClient(app) as test_client:
         yield test_client
-    app.dependency_overrides.clear()
 
 
 def create_user_and_token(client: TestClient, email: str, role: str = "researcher") -> dict:
@@ -388,7 +388,7 @@ def test_idempotency_key_cross_tenant_conflict_rejected(client: TestClient):
         headers=user_b["headers"],
     )
     assert resp_b.status_code == 409
-    assert resp_b.json()["detail"] == "Idempotency key conflict."
+    assert resp_b.json()["detail"] == "Job registration conflict."
 
 
 def test_document_id_cross_tenant_conflict_rejected(client: TestClient):

@@ -194,7 +194,7 @@ def test_10_app_startup_without_heavy_ml():
             f"from pathlib import Path\n"
             f"os.environ['RETRIEVAL_MODE'] = 'lexical_only'\n"
             f"os.environ['SYNTHESIS_PROVIDER'] = 'mock'\n"
-            f"os.environ['APP_ENV'] = 'production'\n"
+            f"os.environ['APP_ENV'] = 'demo'\n"
             f"os.environ['ADMIN_API_KEY'] = 'test_secret_key_at_least_16_chars'\n"
             f"os.environ['AUTH_SECRET_KEY'] = 'test_secret_key_at_least_32_chars_long'\n"
             f"sys.path.insert(0, r'{backend_dir}')\n"

@@ -19,6 +19,7 @@ import time
 from typing import Optional, Dict, Any, List, Set
 import httpx
 
+from app.core.config import DEFAULT_GROQ_MODEL
 from app.schemas.synthesis import (
     SynthesisInput,
     SynthesisOutput,
@@ -272,17 +273,20 @@ class GroqSynthesisProvider(SynthesisProvider):
     def __init__(
         self,
         api_key: str,
-        model: str = "llama-3.3-70b-versatile",
+        model: str = DEFAULT_GROQ_MODEL,
         timeout_seconds: float = 5.0,
         http_client: Optional[httpx.Client] = None,
+        *,
+        max_retries: int = 2,
     ):
         clean_key = (api_key or "").strip()
         if not clean_key:
             raise ValueError("GROQ_API_KEY must be provided and non-empty for GroqSynthesisProvider.")
         self._api_key = clean_key
-        self._model = (model or "llama-3.3-70b-versatile").strip()
+        self._model = model.strip() if model and model.strip() else DEFAULT_GROQ_MODEL
         self._timeout_seconds = max(1.0, float(timeout_seconds))
         self._custom_client = http_client
+        self._max_retries = max(0, min(2, max_retries))
 
     def _build_user_prompt(self, payload: SynthesisInput) -> str:
         """Constructs policy-aware bounded prompt containing query, evidence passages, and metadata."""
@@ -317,16 +321,21 @@ class GroqSynthesisProvider(SynthesisProvider):
                 unresolved_subquestions=[],
                 failure_reason=f"Policy fail-closed: {str(e)}",
             )
+        response_format = {"type": "json_schema", "json_schema": GROQ_SYNTHESIS_JSON_SCHEMA}
+        if self._model in {"llama-3.3-70b-versatile", "llama-3.1-8b-instant"}:
+            response_format = {"type": "json_object"}
+            system_text += (
+                '\nReturn a JSON object with status (FULLY_ANSWERED, PARTIALLY_ANSWERED or ABSTAINED), answer, '
+                'claims (objects with claim_text and supporting_chunk_ids) and unresolved_subquestions '
+                '(objects with subquestion and reason). Use empty arrays where appropriate.'
+            )
         request_body = {
             "model": self._model,
             "messages": [
                 {"role": "system", "content": system_text},
                 {"role": "user", "content": user_text},
             ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": GROQ_SYNTHESIS_JSON_SCHEMA,
-            },
+            "response_format": response_format,
             "temperature": 0.1,
             "max_completion_tokens": 768 if any(prefix in self._model.lower() for prefix in ("gpt-oss", "qwen")) else 1536,
         }
@@ -346,7 +355,7 @@ class GroqSynthesisProvider(SynthesisProvider):
         endpoint_url = f"{GROQ_API_BASE_URL}/chat/completions"
 
         # 4. Execute request with bounded retry
-        max_retries = 2
+        max_retries = self._max_retries
         base_backoff = 1.0
         start_time = time.monotonic()
         response: Optional[httpx.Response] = None

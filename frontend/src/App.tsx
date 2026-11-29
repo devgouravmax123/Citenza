@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo, useRef, useLayoutEffect } from 'react';
 import type { QueryRequest, QueryResponse, QueryError, CollectionSummary } from './types/query';
 import type { GuestCollection } from './types/guest';
 import {
@@ -6,7 +6,6 @@ import {
   probeHealth,
   fetchCollections,
   fetchGuestCollections,
-  recordGuestQuery,
 } from './api/client';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
@@ -15,18 +14,20 @@ import { DisclosureBanner } from './components/DisclosureBanner';
 import { QueryForm } from './components/QueryForm';
 import { ResultsPanel } from './components/ResultsPanel';
 import { TechnicalInfoDrawer } from './components/TechnicalInfoDrawer';
-import { QueryHistoryDrawer } from './components/QueryHistoryDrawer';
-import { DashboardView } from './components/DashboardView';
-import { CollectionsView } from './components/CollectionsView';
-import { QueryHistoryView } from './components/QueryHistoryView';
-import { WorkspaceSettingsView } from './components/WorkspaceSettingsView';
-import { SessionSettingsView } from './components/SessionSettingsView';
 import { LandingPage } from './components/LandingPage';
 import { AuthModal } from './components/AuthModal';
+import { Icon } from './components/Icon';
+
+const DashboardView = lazy(() => import('./components/DashboardView').then(module => ({ default: module.DashboardView })));
+const CollectionsView = lazy(() => import('./components/CollectionsView').then(module => ({ default: module.CollectionsView })));
+const QueryHistoryView = lazy(() => import('./components/QueryHistoryView').then(module => ({ default: module.QueryHistoryView })));
+const WorkspaceSettingsView = lazy(() => import('./components/WorkspaceSettingsView').then(module => ({ default: module.WorkspaceSettingsView })));
+const SessionSettingsView = lazy(() => import('./components/SessionSettingsView').then(module => ({ default: module.SessionSettingsView })));
 
 function AssistantMain() {
   const { token, isAuthenticated, isGuest, guestToken, refreshGuestStatus } = useAuth();
-  const { workspaceCollections, isCollectionsLoading: isWsColsLoading } = useWorkspace();
+  const { activeWorkspaceId, workspaceCollections, isCollectionsLoading: isWsColsLoading,
+    collectionsError: workspaceCollectionsError, refreshCollections } = useWorkspace();
 
   // Active view tab
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
@@ -37,11 +38,28 @@ function AssistantMain() {
   const [error, setError] = useState<QueryError | null>(null);
   const [response, setResponse] = useState<QueryResponse | null>(null);
   const [lastSubmittedRequest, setLastSubmittedRequest] = useState<QueryRequest | null>(null);
+  const [composerVersion, setComposerVersion] = useState(0);
 
   // Collections state
   const [publicCollections, setPublicCollections] = useState<CollectionSummary[]>([]);
   const [guestCollections, setGuestCollections] = useState<GuestCollection[]>([]);
-  const [selectedCollectionId, setSelectedCollectionId] = useState<string>('');
+  const [guestCatalogVersion, setGuestCatalogVersion] = useState(0);
+  const [selectedCollectionId, selectCollection] = useState<string>('');
+  const activeQuery = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => { activeQuery.current?.abort(); }, []);
+  function clearResearch() {
+    activeQuery.current?.abort();
+    setResponse(null);
+    setLastSubmittedRequest(null);
+    setError(null);
+    setIsLoading(false);
+    setComposerVersion(version => version + 1);
+  }
+  function setSelectedCollectionId(id: string) {
+    if (id === selectedCollectionId) return;
+    clearResearch();
+    selectCollection(id);
+  }
   const [isCollectionsLoading, setIsCollectionsLoading] = useState<boolean>(true);
   const [collectionsError, setCollectionsError] = useState<string | null>(null);
 
@@ -49,19 +67,8 @@ function AssistantMain() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
 
-  // History Drawer state
-  const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState<boolean>(false);
-
-  // Health check with retry to absorb Render Free container spin-up delay
-  const checkHealth = async () => {
-    setApiStatus('checking');
-    let result = await probeHealth(10000);
-    if (!result.ok) {
-      await new Promise((r) => setTimeout(r, 2000));
-      result = await probeHealth(15000);
-    }
-    setApiStatus(result.ok ? 'connected' : 'disconnected');
-  };
+  const [healthAttempt, setHealthAttempt] = useState(0);
+  const checkHealth = () => setHealthAttempt(attempt => attempt + 1);
 
   // Fetch guest collections when in guest mode
   useEffect(() => {
@@ -80,52 +87,36 @@ function AssistantMain() {
     return () => {
       ignore = true;
     };
-  }, [isGuest, guestToken]);
+  }, [isGuest, guestToken, guestCatalogVersion]);
 
   useEffect(() => {
-    let ignore = false;
-
-    // Check health with retry for Render free cold start
-    const runInitialHealthCheck = async () => {
-      let result = await probeHealth(10000);
-      if (!ignore && !result.ok) {
-        await new Promise((r) => setTimeout(r, 2000));
-        result = await probeHealth(15000);
-      }
-      if (!ignore) {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const run = async () => {
+      setApiStatus('checking');
+      setIsCollectionsLoading(true);
+      setCollectionsError(null);
+      try {
+        let result = await probeHealth(70_000, signal);
+        if (!signal.aborted && !result.ok) {
+          await new Promise(resolve => setTimeout(resolve, 4000));
+          if (signal.aborted) return;
+          result = await probeHealth(15_000, signal);
+        }
+        if (signal.aborted) return;
         setApiStatus(result.ok ? 'connected' : 'disconnected');
+        if (!result.ok) throw new Error('The API is still unavailable. Retry to load the collections.');
+        const collections = await fetchCollections(20_000, signal);
+        if (!signal.aborted) setPublicCollections(collections);
+      } catch (err) {
+        if (!signal.aborted) setCollectionsError(err instanceof Error ? err.message : 'Failed to load collections.');
+      } finally {
+        if (!signal.aborted) setIsCollectionsLoading(false);
       }
     };
-    runInitialHealthCheck();
-
-    // Fetch public collection catalog
-    setIsCollectionsLoading(true);
-    fetchCollections(5000)
-      .then((colls) => {
-        if (!ignore) {
-          setPublicCollections(colls);
-          setCollectionsError(null);
-          if (colls.length > 0 && !selectedCollectionId) {
-            setSelectedCollectionId(colls[0].collection_id);
-          }
-        }
-      })
-      .catch((err: unknown) => {
-        if (!ignore) {
-          const msg = err instanceof Error ? err.message : 'Failed to load collections catalog';
-          setCollectionsError(msg);
-        }
-      })
-      .finally(() => {
-        if (!ignore) {
-          setIsCollectionsLoading(false);
-        }
-      });
-
-    return () => {
-      ignore = true;
-    };
-  }, []);
+    void run();
+    return () => controller.abort();
+  }, [healthAttempt]);
 
   // Compute active collections based on session context
   const combinedCollections: CollectionSummary[] = useMemo(() => {
@@ -167,41 +158,39 @@ function AssistantMain() {
 
   // Query submission handler
   const handleQuerySubmit = async (request: QueryRequest) => {
+    activeQuery.current?.abort();
+    const queryController = new AbortController();
+    activeQuery.current = queryController;
     setIsLoading(true);
     setError(null);
+    setResponse(null);
     setLastSubmittedRequest(request);
 
     const authToken = token || guestToken;
 
     try {
-      const res = await queryRegulatoryAssistant(request, authToken);
+      const res = await queryRegulatoryAssistant(request, authToken, undefined, queryController.signal);
+      if (queryController.signal.aborted) return;
       setResponse(res);
       setApiStatus('connected');
 
       // Record query history in guest session if in guest mode
       if (isGuest && guestToken) {
         try {
-          await recordGuestQuery(
-            request.query,
-            request.collection_id || '',
-            res.disposition,
-            res.answer_text || undefined,
-            res.verified_excerpts?.length || 0,
-            guestToken
-          );
           await refreshGuestStatus();
         } catch (recErr) {
           console.warn('Failed to record guest query history:', recErr);
         }
       }
     } catch (err: unknown) {
+      if (queryController.signal.aborted) return;
       const queryErr = err as QueryError;
       setError(queryErr);
       if (queryErr.isNetworkError) {
         setApiStatus('disconnected');
       }
     } finally {
-      setIsLoading(false);
+      if (!queryController.signal.aborted) setIsLoading(false);
     }
   };
 
@@ -210,8 +199,14 @@ function AssistantMain() {
       handleQuerySubmit(lastSubmittedRequest);
     }
   };
+  const handleCancel = () => {
+    activeQuery.current?.abort();
+    setIsLoading(false);
+    setError({ message: 'Request canceled.' });
+  };
 
   const handleReplayHistoryQuery = (queryText: string, collectionId: string) => {
+    if (!combinedCollections.some(collection => collection.collection_id === collectionId)) return;
     setSelectedCollectionId(collectionId);
     setActiveTab('research');
     handleQuerySubmit({
@@ -251,7 +246,7 @@ function AssistantMain() {
 
   // 2. ACTIVE APPLICATION: When authenticated or in active guest mode
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
+    <div className="app-shell">
       {/* Header with connection indicator, workspace switcher, and user auth */}
       <Header
         apiStatus={apiStatus}
@@ -265,11 +260,12 @@ function AssistantMain() {
           }
         }}
         onRetryHealth={checkHealth}
-        onOpenHistory={() => setIsHistoryDrawerOpen(true)}
+        onNewResearch={() => { clearResearch(); setActiveTab('research'); }}
       />
 
       {/* Main Container */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
+      <main id="main-content" tabIndex={-1} className="shell-main">
+        <Suspense fallback={<p className="view-loading" role="status">Loading view…</p>}>
         {/* Tab 1: Dashboard View */}
         {activeTab === 'dashboard' && (
           <DashboardView
@@ -283,6 +279,8 @@ function AssistantMain() {
         {/* Tab 2: Collections / My Documents View */}
         {activeTab === 'collections' && (
           <CollectionsView
+            onPrivateDataRevoked={clearResearch}
+            onGuestCollectionsChanged={() => setGuestCatalogVersion(version => version + 1)}
             onNavigateToResearch={handleSelectCollectionAndResearch}
             onOpenAuthModal={handleOpenAuthModal}
           />
@@ -290,41 +288,53 @@ function AssistantMain() {
 
         {/* Tab 3: Ask AI View */}
         {activeTab === 'research' && (
-          <div className="space-y-6 animate-fadeIn">
-            {/* Scope & Grounding Disclosure Banner (Only when SEBI is selected) */}
-            <DisclosureBanner selectedCollection={activeCollection} />
+          <div className="research-workspace">
+            <div className="research-heading">
+              <span className="research-mark"><Icon name="search" size={23} /></span>
+              <h1>Research your documents</h1>
+              <p>Ask a question about the selected collection and follow citations back to the source.</p>
+            </div>
 
             {/* Main Search and Configuration Form */}
             <QueryForm
+              key={composerVersion}
               isLoading={isLoading}
               onSubmit={handleQuerySubmit}
               collections={combinedCollections}
               selectedCollectionId={selectedCollectionId}
               onSelectCollection={(id) => setSelectedCollectionId(id)}
-              isCollectionsLoading={isCollectionsLoading || isWsColsLoading}
-              collectionsError={collectionsError}
+              isCollectionsLoading={isAuthenticated ? isWsColsLoading : isCollectionsLoading}
+              collectionsError={isAuthenticated ? workspaceCollectionsError : collectionsError}
+              onBrowseCollections={() => setActiveTab('collections')}
+              onRetryCollections={isAuthenticated ? () => { void refreshCollections(); } : checkHealth}
+              onCancel={handleCancel}
               initialQuery={lastSubmittedRequest?.query || ''}
               initialTopK={lastSubmittedRequest?.top_k || 5}
               initialIncludeSuperseded={lastSubmittedRequest?.include_superseded || false}
             />
 
             {/* Results / Disposition Panel */}
+            {lastSubmittedRequest && response && <div className="asked-question"><span>Question</span><p>{lastSubmittedRequest.query}</p></div>}
             <ResultsPanel
+              key={lastSubmittedRequest ? JSON.stringify(lastSubmittedRequest) : composerVersion}
               isLoading={isLoading}
               error={error}
               response={response}
               selectedCollection={activeCollection}
               onRetry={lastSubmittedRequest ? handleRetry : undefined}
+              token={isAuthenticated ? token : null}
+              workspaceId={activeWorkspaceId}
             />
 
             {/* Mechanical vs Legal Technical Validation Explainer */}
-            <TechnicalInfoDrawer selectedCollection={activeCollection} />
+            {activeCollection?.policy_type === 'sebi_cscrf_strict' && <div className="space-y-3"><DisclosureBanner selectedCollection={activeCollection} /><TechnicalInfoDrawer selectedCollection={activeCollection} /></div>}
           </div>
         )}
 
         {/* Tab 4: Research History View */}
         {activeTab === 'history' && (
           <QueryHistoryView
+            workspaceId={activeWorkspaceId}
             onReplayQuery={handleReplayHistoryQuery}
             onOpenAuthModal={handleOpenAuthModal}
           />
@@ -342,14 +352,8 @@ function AssistantMain() {
             onSessionEnded={() => setActiveTab('dashboard')}
           />
         )}
+        </Suspense>
       </main>
-
-      {/* Side Query History Drawer */}
-      <QueryHistoryDrawer
-        isOpen={isHistoryDrawerOpen}
-        onClose={() => setIsHistoryDrawerOpen(false)}
-        onReplayQuery={handleReplayHistoryQuery}
-      />
 
       {/* Global Auth Modal */}
       <AuthModal
@@ -359,25 +363,21 @@ function AssistantMain() {
       />
 
       {/* Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950/80 px-6 py-6 text-center text-xs text-slate-500">
-        <div className="max-w-4xl mx-auto space-y-1">
-          <p>
-            Citenza — Multi-Tenant AI Document Intelligence &amp; Research Platform.
-          </p>
-          <p className="text-[11px] text-slate-600">
-            Answers are strictly limited to the selected indexed collection and verified evidence citations.
-          </p>
-        </div>
-      </footer>
     </div>
   );
+}
+
+function PrivateSession() {
+  const { user, guestSession } = useAuth();
+  const { activeWorkspaceId } = useWorkspace();
+  return <AssistantMain key={JSON.stringify([user?.id, guestSession?.session_id, activeWorkspaceId])} />;
 }
 
 export default function App() {
   return (
     <AuthProvider>
       <WorkspaceProvider>
-        <AssistantMain />
+        <PrivateSession />
       </WorkspaceProvider>
     </AuthProvider>
   );

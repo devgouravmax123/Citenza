@@ -252,7 +252,7 @@ def test_query_private_collection_unauthenticated():
         is_system=False,
         is_public=False,
     )
-    mock_db.query.return_value.filter.return_value.first.return_value = mock_col
+    mock_db.query.return_value.filter.return_value.with_for_update.return_value.first.return_value = mock_col
 
     app.dependency_overrides[get_db_session_optional] = lambda: mock_db
     app.dependency_overrides[get_current_user_optional] = lambda: None
@@ -290,12 +290,8 @@ def test_query_private_collection_cross_tenant_rejection():
     )
 
     mock_db = MagicMock()
-    # First query for CollectionModel
-    # Second query for WorkspaceMembershipModel returns None (no membership in target_ws)
-    mock_db.query.return_value.filter.return_value.first.side_effect = [
-        mock_col,
-        None,  # No membership in target_ws
-    ]
+    mock_db.query.return_value.filter.return_value.with_for_update.return_value.first.return_value = mock_col
+    mock_db.query.return_value.filter.return_value.first.return_value = None
 
     app.dependency_overrides[get_db_session_optional] = lambda: mock_db
     app.dependency_overrides[get_current_user_optional] = lambda: mock_user
@@ -337,10 +333,8 @@ def test_query_unpublished_collection_rejection():
     )
 
     mock_db = MagicMock()
-    mock_db.query.return_value.filter.return_value.first.side_effect = [
-        mock_col,
-        membership,
-    ]
+    mock_db.query.return_value.filter.return_value.with_for_update.return_value.first.return_value = mock_col
+    mock_db.query.return_value.filter.return_value.first.return_value = membership
 
     # Service with no documents in unpublished_col
     mock_retrieval = MagicMock()
@@ -421,10 +415,8 @@ def test_query_e2e_answerable_persisted_postgres(mock_embedder, sample_pg_chunks
     service.load_and_index_dense(collection_id="col_pg_test")
 
     mock_db = MagicMock()
-    mock_db.query.return_value.filter.return_value.first.side_effect = [
-        mock_col,
-        membership,
-    ]
+    mock_db.query.return_value.filter.return_value.with_for_update.return_value.first.return_value = mock_col
+    mock_db.query.return_value.filter.return_value.first.return_value = membership
 
     client = TestClient(app)
     app.dependency_overrides[get_retrieval_service] = lambda: service
@@ -522,10 +514,8 @@ def test_query_e2e_unanswerable_controlled_abstention(mock_embedder, sample_pg_c
     service.load_and_index_dense(collection_id="col_pg_test")
 
     mock_db = MagicMock()
-    mock_db.query.return_value.filter.return_value.first.side_effect = [
-        mock_col,
-        membership,
-    ]
+    mock_db.query.return_value.filter.return_value.with_for_update.return_value.first.return_value = mock_col
+    mock_db.query.return_value.filter.return_value.first.return_value = membership
 
     client = TestClient(app)
     app.dependency_overrides[get_retrieval_service] = lambda: service

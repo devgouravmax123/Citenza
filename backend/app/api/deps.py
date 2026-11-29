@@ -10,8 +10,8 @@ import uuid
 from fastapi import Depends, HTTPException, Security, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import jwt
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.orm import Session
+from app.persistence.postgres import get_api_repository_factory
 
 from app.core.config import Settings, get_settings
 from app.core.auth import decode_access_token
@@ -27,75 +27,18 @@ logger = logging.getLogger(__name__)
 # Security scheme for Swagger UI & OpenAPI docs
 http_bearer_scheme = HTTPBearer(auto_error=False)
 
-# Module-level engine cache
-_db_engine = None
-_db_sessionmaker = None
-
-
 def get_db_session(settings: Settings = Depends(get_settings)) -> Generator[Session, None, None]:
-    """
-    FastAPI dependency yielding a managed SQLAlchemy database session.
-    Commits on success, rolls back on exception, and closes cleanly.
-    """
-    global _db_engine, _db_sessionmaker
-
-    if not settings.is_database_enabled or not settings.database_url:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database is not configured on server.",
-        )
-
-    if _db_engine is None:
-        _db_engine = create_engine(
-            settings.database_url,
-            pool_pre_ping=True,
-            pool_size=settings.db_pool_size,
-            max_overflow=settings.db_max_overflow,
-            pool_timeout=settings.db_pool_timeout,
-            pool_recycle=settings.db_pool_recycle,
-        )
-        _db_sessionmaker = sessionmaker(bind=_db_engine, expire_on_commit=False)
-
-    session = _db_sessionmaker()
-    try:
+    if not settings.is_database_enabled:
+        raise HTTPException(status_code=500, detail="Database is not configured on server.")
+    with get_api_repository_factory(settings).session_factory() as session:
         yield session
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
 
 
 def get_db_session_optional(settings: Settings = Depends(get_settings)) -> Generator[Optional[Session], None, None]:
-    """
-    FastAPI dependency yielding a managed SQLAlchemy database session if configured.
-    Yields None cleanly if database is not enabled/configured (ADR-020 zero-cost local default).
-    """
-    global _db_engine, _db_sessionmaker
-
-    if not settings.is_database_enabled or not settings.database_url:
+    if not settings.is_database_enabled:
         yield None
         return
-
-    if _db_engine is None:
-        _db_engine = create_engine(
-            settings.database_url,
-            pool_pre_ping=True,
-            pool_size=settings.db_pool_size,
-            max_overflow=settings.db_max_overflow,
-            pool_timeout=settings.db_pool_timeout,
-            pool_recycle=settings.db_pool_recycle,
-        )
-        _db_sessionmaker = sessionmaker(bind=_db_engine, expire_on_commit=False)
-
-    session = _db_sessionmaker()
-    try:
-        yield session
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
+    yield from get_db_session(settings)
 
 
 def ensure_user_personal_workspace(user: UserModel, db: Session) -> WorkspaceModel:
@@ -543,6 +486,7 @@ def get_current_guest_session_optional(
                     GuestSessionModel.id == sess_uuid,
                     GuestSessionModel.session_token_hash == token_hash,
                 )
+                .with_for_update()
                 .first()
             )
             if not db_sess:
@@ -577,7 +521,7 @@ def get_current_guest_session_optional(
                     db.rollback()
                 except Exception:
                     pass
-            logger.warning(f"Error resolving guest session in DB, falling back to memory: {e}")
+            raise HTTPException(503, "Guest authorization is temporarily unavailable.") from None
 
     # 2. In-memory check
     mem_sess = _memory_guest_sessions.get(session_id_str)

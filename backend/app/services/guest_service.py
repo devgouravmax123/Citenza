@@ -82,10 +82,37 @@ def purge_guest_session_artifacts(
     if settings is None:
         settings = get_settings()
 
-    if storage_adapter is None:
-        storage_adapter = get_storage_adapter(settings)
     guest_ws_id = get_guest_workspace_id(session_id)
 
+    if db is not None:
+        from sqlalchemy import text
+        sess = db.query(GuestSessionModel).filter_by(id=uuid.UUID(session_id)).with_for_update().one()
+        sess.is_active = False
+        db.commit()
+    if db is not None and db.get_bind().dialect.name != "sqlite":
+        errors = []
+        try:
+            docs = db.query(RegulatoryDocumentModel).filter_by(workspace_id=guest_ws_id).delete(synchronize_session=False)
+            db.query(CollectionModel).filter_by(workspace_id=guest_ws_id).delete(synchronize_session=False)
+            db.query(GuestQueryHistoryModel).filter_by(session_id=sess.id).delete(synchronize_session=False)
+            # Migration 0006 protects system workspace shells, including guest namespaces.
+            pending = db.execute(text("SELECT (SELECT count(*) FROM app.private_erasure WHERE workspace_id=:ws AND state <> 'complete') + (SELECT count(*) FROM app.upload_reservation WHERE workspace_id=:ws)"),
+                                 {"ws": guest_ws_id}).scalar_one()
+            if not pending:
+                sess.cleaned_up_at = datetime.now(timezone.utc)
+            db.commit()
+        except Exception:
+            db.rollback()
+            pending, docs = True, 0
+            errors.append("Database cleanup requires retry")
+        for cache in (_memory_guest_sessions, _memory_guest_history, _memory_guest_collections,
+                      _memory_guest_documents, _memory_guest_jobs):
+            cache.pop(session_id, None)
+        return dict(session_id=session_id, is_active=False, cleaned_up=not pending,
+                    deleted_documents_count=docs, deleted_files_count=0, deleted_bytes=0, storage_errors=errors)
+
+    if storage_adapter is None:
+        storage_adapter = get_storage_adapter(settings)
     deleted_docs_count = 0
     deleted_files_count = 0
     deleted_bytes = 0
@@ -97,50 +124,10 @@ def purge_guest_session_artifacts(
             if mc.get("id"):
                 col_ids.add(mc["id"])
 
-    # 1. Anti-Race Guard: Cancel running and queued worker jobs in DB first
-    if db is not None:
-        try:
-            db_cols = db.query(CollectionModel).filter(CollectionModel.workspace_id == guest_ws_id).all()
-            for c in db_cols:
-                col_ids.add(c.id)
-
-            # Abort any in-progress worker jobs so the worker aborts stage update and does not publish
-            db.query(IngestionJobModel).filter(
-                IngestionJobModel.workspace_id == guest_ws_id,
-                IngestionJobModel.status.in_(["queued", "processing"]),
-            ).update(
-                {
-                    "status": "failed",
-                    "stage": "finished",
-                    "error_details": {"reason": "Session terminated by user or expired"},
-                },
-                synchronize_session=False,
-            )
-            db.commit()
-        except Exception as e:
-            if db is not None:
-                try:
-                    db.rollback()
-                except Exception:
-                    pass
-            logger.warning(f"Error cancelling active worker jobs during guest purge: {e}")
-
-    # 2. Identify and delete all source files in storage
     source_uris: Set[str] = set()
     if db is not None:
-        try:
-            jobs = db.query(IngestionJobModel).filter(IngestionJobModel.workspace_id == guest_ws_id).all()
-            for j in jobs:
-                if j.source_url:
-                    source_uris.add(j.source_url)
-        except Exception as e:
-            if db is not None:
-                try:
-                    db.rollback()
-                except Exception:
-                    pass
-            logger.warning(f"Error querying guest jobs for file cleanup: {e}")
-
+        source_uris.update(j.source_url for j in db.query(IngestionJobModel).filter_by(workspace_id=guest_ws_id) if j.source_url)
+        col_ids.update(c.id for c in db.query(CollectionModel).filter_by(workspace_id=guest_ws_id))
     # Also check memory docs
     mem_docs = _memory_guest_documents.get(session_id, [])
     for md in mem_docs:
@@ -199,65 +186,28 @@ def purge_guest_session_artifacts(
 
     storage_success = (len(storage_errors) == 0)
 
-    # 4. Clean up database records
-    if db is not None:
+    if storage_success and db is not None:
         try:
-            sess_uuid = uuid.UUID(session_id)
-
-            # Delete guest query history
-            db.query(GuestQueryHistoryModel).filter(
-                GuestQueryHistoryModel.session_id == sess_uuid
-            ).delete(synchronize_session=False)
-
-            # Delete ingestion jobs
-            db.query(IngestionJobModel).filter(
-                IngestionJobModel.workspace_id == guest_ws_id
-            ).delete(synchronize_session=False)
-
-            # Delete regulatory documents (cascades to versions, provisions, chunks, embeddings)
-            db.query(RegulatoryDocumentModel).filter(
-                RegulatoryDocumentModel.workspace_id == guest_ws_id
-            ).delete(synchronize_session=False)
-
-            # Delete collections
-            db.query(CollectionModel).filter(
-                CollectionModel.workspace_id == guest_ws_id
-            ).delete(synchronize_session=False)
-
-            # Delete workspace
-            db.query(WorkspaceModel).filter(
-                WorkspaceModel.id == guest_ws_id
-            ).delete(synchronize_session=False)
-
-            # Mark GuestSessionModel inactive; ONLY record cleaned_up_at if storage deletion fully succeeded!
-            db_sess = db.query(GuestSessionModel).filter(GuestSessionModel.id == sess_uuid).first()
-            if db_sess:
-                db_sess.is_active = False
-                if storage_success:
-                    db_sess.cleaned_up_at = datetime.now(timezone.utc)
-                else:
-                    logger.warning(
-                        f"Guest session {session_id} storage cleanup incomplete ({len(storage_errors)} error(s)); "
-                        f"leaving cleaned_up_at NULL for retry."
-                    )
-
+            for model in (IngestionJobModel, RegulatoryDocumentModel, CollectionModel):
+                db.query(model).filter_by(workspace_id=guest_ws_id).delete(synchronize_session=False)
+            db.query(GuestQueryHistoryModel).filter_by(session_id=sess.id).delete(synchronize_session=False)
+            db.query(WorkspaceModel).filter_by(id=guest_ws_id).delete(synchronize_session=False)
+            sess.cleaned_up_at = datetime.now(timezone.utc)
             db.commit()
-        except Exception as e:
-            if db is not None:
-                try:
-                    db.rollback()
-                except Exception:
-                    pass
-            logger.warning(f"Error cleaning guest database records: {e}")
+        except Exception:
+            db.rollback()
+            storage_errors.append("Database cleanup requires retry")
+            storage_success = False
 
-    # 5. Clean up in-memory caches
+    # Keep recovery references until the storage provider confirms success.
     if session_id in _memory_guest_sessions:
         _memory_guest_sessions[session_id]["is_active"] = False
         if storage_success:
             _memory_guest_sessions[session_id]["cleaned_up_at"] = datetime.now(timezone.utc)
     _memory_guest_history.pop(session_id, None)
     _memory_guest_collections.pop(session_id, None)
-    _memory_guest_documents.pop(session_id, None)
+    if storage_success:
+        _memory_guest_documents.pop(session_id, None)
     _memory_guest_jobs.pop(session_id, None)
 
     return {
@@ -276,6 +226,8 @@ def cleanup_expired_guest_sessions(
     settings: Optional[Settings] = None,
     batch_limit: int = 50,
     storage_adapter: Optional[Any] = None,
+    *,
+    strict: bool = False,
 ) -> int:
     """
     Idempotent sweeper that finds expired or deactivated guest sessions whose
@@ -308,9 +260,13 @@ def cleanup_expired_guest_sessions(
                         settings=settings,
                         storage_adapter=storage_adapter,
                     )
+                    if strict and res.get("storage_errors"):
+                        raise RuntimeError("Guest erasure could not be registered.")
                     if res.get("cleaned_up"):
                         cleaned_count += 1
                 except Exception as ex:
+                    if strict:
+                        raise
                     logger.error(f"Error purging expired guest session {sess.id}: {ex}")
         except Exception as e:
             if db is not None:
@@ -318,6 +274,8 @@ def cleanup_expired_guest_sessions(
                     db.rollback()
                 except Exception:
                     pass
+            if strict:
+                raise
             logger.warning(f"Database expired sessions sweep failed: {e}")
 
     # 2. In-memory sweep
@@ -353,6 +311,14 @@ def run_standalone_cleanup_cli() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     settings = get_settings()
     db_session = None
+    engine = None
+    strict = settings.deployment_profile == "guest-sweeper"
+    if strict:
+        try:
+            settings.require_postgres_login(settings.database_url, "sebi_api", "SWEEPER_DATABASE_URL")
+        except ValueError as error:
+            logger.error("%s", error)
+            return 1
 
     if settings.is_database_enabled and settings.database_url:
         from sqlalchemy import create_engine
@@ -367,15 +333,18 @@ def run_standalone_cleanup_cli() -> int:
             db=db_session,
             settings=settings,
             batch_limit=args.batch_limit,
+            strict=strict,
         )
         logger.info(f"Sweeper finished successfully: {cleaned} expired guest session(s) purged.")
         return 0
     except Exception as e:
-        logger.error(f"Scheduled guest cleanup encountered an unhandled error: {e}", exc_info=True)
+        logger.error("Scheduled guest cleanup failed: %s", type(e).__name__)
         return 1
     finally:
         if db_session:
             db_session.close()
+        if engine is not None:
+            engine.dispose()
 
 
 if __name__ == "__main__":

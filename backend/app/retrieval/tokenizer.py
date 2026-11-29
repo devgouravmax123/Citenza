@@ -2,11 +2,13 @@
 Deterministic tokenization and text preprocessing for lexical BM25 retrieval.
 """
 import re
+import unicodedata
 from typing import List
 
 
 # Standard regex pattern for alphanumeric tokens (including dotted clauses / identifiers)
-_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
+_TOKEN_PATTERN = re.compile(r"[^\W_]+(?:[._/-][^\W_]+)*")
+_DASHES = str.maketrans({"\u2010": "-", "\u2011": "-"})
 
 
 def tokenize_text(text: str) -> List[str]:
@@ -19,6 +21,4 @@ def tokenize_text(text: str) -> List[str]:
         return []
 
     # Normalize text to lower case
-    text_lower = text.lower()
-    tokens = _TOKEN_PATTERN.findall(text_lower)
-    return tokens
+    return _TOKEN_PATTERN.findall(unicodedata.normalize("NFKC", text).translate(_DASHES).casefold())

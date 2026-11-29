@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import type { GuestSessionTerminationResponse } from '../types/guest';
+import { keepDialogFocus } from './dialogKeyboard';
 
 interface SessionSettingsViewProps {
   onOpenAuthModal?: (mode: 'login' | 'signup') => void;
@@ -23,7 +23,7 @@ export function SessionSettingsView({
 
   const [isEnding, setIsEnding] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [terminationResult, setTerminationResult] = useState<GuestSessionTerminationResponse | null>(null);
+  const confirmDialog = useRef<HTMLDialogElement>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Time remaining countdown formatter
@@ -45,27 +45,17 @@ export function SessionSettingsView({
     return () => clearInterval(interval);
   }, [isGuest]);
 
-  // Lock background scroll when confirm modal is open
-  useEffect(() => {
-    if (!showConfirmModal) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
+  useLayoutEffect(() => {
+    const dialog = confirmDialog.current;
+    if (!showConfirmModal || !dialog) return;
+    dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
   }, [showConfirmModal]);
 
-  // Escape key handler for confirm modal
-  useEffect(() => {
-    if (!showConfirmModal) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isEnding) {
-        setShowConfirmModal(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showConfirmModal, isEnding]);
+  function closeConfirmation() {
+    confirmDialog.current?.close();
+    setShowConfirmModal(false);
+  }
 
   const formatCountdown = (totalSeconds: number) => {
     if (totalSeconds <= 0) return 'Expired';
@@ -79,11 +69,8 @@ export function SessionSettingsView({
     setIsEnding(true);
     setErrorMessage(null);
     try {
-      const result = await endGuestSession();
-      if (result) {
-        setTerminationResult(result);
-      }
-      setShowConfirmModal(false);
+      await endGuestSession();
+      closeConfirmation();
       if (onSessionEnded) {
         onSessionEnded();
       }
@@ -102,10 +89,10 @@ export function SessionSettingsView({
         <section className="border-b border-slate-800/80 pb-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-950/80 border border-cyan-800/60 text-xs font-medium text-cyan-400 mb-2">
             <span>👤</span>
-            <span>Account Profile &amp; Settings</span>
+            <span>Account profile</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Saved Account Settings
+            Account settings
           </h1>
           <p className="text-sm text-slate-300 mt-1">
             Manage your personal profile, authenticated session tokens, and workspace association.
@@ -189,29 +176,23 @@ export function SessionSettingsView({
       <section className="border-b border-slate-800/80 pb-6">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-950/80 border border-amber-800/60 text-xs font-medium text-amber-400 mb-2">
           <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-          <span>Ephemeral Sandbox (24-Hour TTL)</span>
+          <span>Temporary guest access</span>
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
           Guest Session &amp; Data Deletion
         </h1>
         <p className="text-sm text-slate-300 mt-1 leading-relaxed">
           You are currently using an isolated, ephemeral guest session. Your uploaded documents and queries
-          are kept temporary and will be permanently deleted when the timer expires or when you end your session.
+          become inaccessible when the session expires or ends. Storage cleanup can continue afterward.
         </p>
       </section>
-
-      {terminationResult && (
-        <div className="p-4 bg-emerald-950/80 border border-emerald-800 rounded-xl text-emerald-300 text-xs">
-          {terminationResult.message} ({terminationResult.deleted_documents_count} documents removed)
-        </div>
-      )}
 
       {/* Session Expiration & Timer Card */}
       <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">
-              Time Remaining Before Automatic Purge
+              Time remaining before access ends
             </span>
             <div className="text-3xl sm:text-4xl font-mono font-bold text-amber-400 mt-1">
               {formatCountdown(secondsRemaining)}
@@ -322,7 +303,7 @@ export function SessionSettingsView({
               <span>End Session &amp; Delete Data</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Permanently delete all uploaded documents, temporary indices, and return to the public landing page.
+              Revoke access to uploaded documents and begin cleanup.
             </p>
           </div>
 
@@ -331,7 +312,7 @@ export function SessionSettingsView({
             disabled={isEnding}
             className="px-4 py-2 bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 hover:text-white border border-rose-800/80 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
           >
-            <span>End Session &amp; Purge Data</span>
+            <span>End guest session</span>
           </button>
         </div>
       </div>
@@ -340,10 +321,10 @@ export function SessionSettingsView({
       <section className="rounded-2xl border border-cyan-900/40 bg-gradient-to-r from-cyan-950/30 via-slate-900/40 to-teal-950/30 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="space-y-1 max-w-xl">
           <h3 className="text-base font-semibold text-cyan-300">
-            Want to retain your documents and research permanently?
+            Create a workspace for future research
           </h3>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Create a free registered account to unlock persistent multi-document workspaces, team role collaboration, and unlimited query history.
+            An account provides saved workspaces and research history. Upload your documents again in your new workspace.
           </p>
         </div>
         {onOpenAuthModal && (
@@ -360,30 +341,23 @@ export function SessionSettingsView({
 
       {/* Confirmation Modal */}
       {showConfirmModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isEnding) setShowConfirmModal(false);
-          }}
-        >
+        <dialog ref={confirmDialog} className="auth-dialog" aria-labelledby="confirm-delete-title" onKeyDown={keepDialogFocus}
+          onCancel={event => { event.preventDefault(); if (!isEnding) closeConfirmation(); }}
+          onClick={event => { if (event.target === event.currentTarget && !isEnding) closeConfirmation(); }}>
           <div
-            className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-4 sm:p-6 shadow-2xl space-y-4 max-h-[calc(100dvh-2rem)] overflow-y-auto"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="confirm-delete-title"
+            className="p-4 sm:p-6 space-y-4"
           >
             <div className="flex items-center gap-3 text-rose-400">
               <span className="text-2xl">⚠️</span>
-              <h3 id="confirm-delete-title" className="text-lg font-bold text-white">Permanently Delete Session Data?</h3>
+              <h3 id="confirm-delete-title" className="text-lg font-bold text-white">End Session and Request Cleanup?</h3>
             </div>
 
             <p className="text-xs text-slate-300 leading-relaxed">
-              This action cannot be undone. Ending your session will permanently delete:
+              Ending your session revokes access and requests cleanup of:
             </p>
             <ul className="text-xs text-slate-400 list-disc list-inside space-y-1">
-              <li>Delete all {docsUsed} uploaded PDF document(s) from server storage.</li>
-              <li>Purge all temporary index structures and ingestion jobs.</li>
-              <li>Invalidate your ephemeral session token.</li>
+              <li>Uploaded PDFs and derived index files</li>
+              <li>Temporary collections, ingestion jobs and research history</li>
             </ul>
 
             {errorMessage && (
@@ -394,7 +368,8 @@ export function SessionSettingsView({
 
             <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-800">
               <button
-                onClick={() => setShowConfirmModal(false)}
+                onClick={closeConfirmation}
+                autoFocus
                 disabled={isEnding}
                 className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg transition cursor-pointer"
               >
@@ -405,11 +380,11 @@ export function SessionSettingsView({
                 disabled={isEnding}
                 className="px-4 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg transition shadow-md cursor-pointer flex items-center gap-1.5"
               >
-                <span>{isEnding ? 'Purging...' : 'Yes, Delete Everything'}</span>
+                <span>{isEnding ? 'Ending session…' : 'End session'}</span>
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

@@ -81,7 +81,7 @@ def test_4_protected_baseline_paths_rejected(tmp_path):
         assert "protected baseline evaluation file" in str(exc_info.value)
 
 
-def test_5_metric_calculations_and_schema_preserved(tmp_path):
+def test_5_metric_calculations_and_schema_preserved(tmp_path, monkeypatch, published_indexes):
     """
     Run evaluation targeting a safe isolated temp file to verify that metric calculations,
     summary structure, and schema remain 100% faithful and intact.
@@ -89,6 +89,19 @@ def test_5_metric_calculations_and_schema_preserved(tmp_path):
     custom_target = tmp_path / "isolated_eval_test.json"
     assert not custom_target.exists()
 
+    from app.retrieval.service import RetrievalService
+    from app.storage.local import LocalStorageAdapter
+
+    monkeypatch.setattr(
+        "evaluation.evaluate_general_rag.RetrievalService",
+        lambda: RetrievalService(
+            processed_dir=tmp_path / "processed",
+            indexes_dir=published_indexes,
+            retrieval_mode="lexical_only",
+            storage_adapter=LocalStorageAdapter(tmp_path / "uploads"),
+            repository_factory=None,
+        ),
+    )
     run_evaluation(output_path=str(custom_target))
 
     assert custom_target.exists()

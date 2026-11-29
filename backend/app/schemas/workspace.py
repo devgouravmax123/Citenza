@@ -137,7 +137,7 @@ class CollectionCreateRequest(BaseModel):
         s = v.strip().lower()
         if not re.match(r"^[a-z0-9_]+$", s):
             raise ValueError("Collection id must consist of lowercase alphanumeric characters and underscores.")
-        if s in ("cisa_playbooks", "demo_finops", "general_synthetic", "system_legacy_jobs"):
+        if s in ("sebi_cscrf", "cisa_playbooks", "demo_finops", "general_synthetic", "system_legacy_jobs"):
             raise ValueError("Collection id is reserved by system collections.")
         return s
 
@@ -188,4 +188,21 @@ class CollectionDetailResponse(BaseModel):
     is_public: bool
     created_at: datetime
     updated_at: datetime
+
+
+class DocumentDeleteResponse(BaseModel):
+    """Result of safely and permanently deleting a document from a collection."""
+    status: str = Field("deleted", description="Operation status ('deleted')")
+    document_id: str = Field(..., description="Deleted document identifier")
+    collection_id: str = Field(..., description="Target collection identifier")
+    remaining_documents: int = Field(..., ge=0, description="Count of remaining documents in the collection")
+    message: str = Field(..., description="Descriptive human-readable confirmation message")
+
+
+class CollectionDeleteResponse(BaseModel):
+    """Result of permanently deleting a collection and all its resources."""
+    status: str = Field("deleted", description="Operation status ('deleted')")
+    collection_id: str = Field(..., description="Deleted collection identifier")
+    workspace_id: uuid.UUID = Field(..., description="Owning workspace identifier")
+    message: str = Field(..., description="Descriptive human-readable confirmation message")
 

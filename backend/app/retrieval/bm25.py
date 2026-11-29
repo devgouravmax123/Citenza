@@ -2,6 +2,8 @@
 Deterministic, zero-dependency BM25 (Okapi) lexical search engine.
 """
 import math
+import heapq
+import re
 from typing import List, Dict, Tuple, Optional, Any, Set
 from collections import Counter
 
@@ -21,6 +23,10 @@ def _matches_filter(
     """
     if filters is None:
         return True
+
+    # 0. Excluded document IDs filter (immediate durable deletion filter)
+    if filters.excluded_document_ids and chunk.document_id in filters.excluded_document_ids:
+        return False
 
     # 1. Document ID filter
     if filters.document_id and chunk.document_id != filters.document_id:
@@ -48,7 +54,7 @@ def _matches_filter(
                 return False
     else:
         # If no document metadata available, reject if domain/regulator/date filters are active
-        if filters.domain or filters.start_date or filters.end_date:
+        if filters.regulator or filters.domain or filters.start_date or filters.end_date:
             return False
 
     return True
@@ -64,10 +70,11 @@ class BM25Index:
     - epsilon: Floor parameter for negative/zero IDF terms (default: 0.25)
     """
 
-    def __init__(self, k1: float = 1.5, b: float = 0.75, epsilon: float = 0.25):
+    def __init__(self, k1: float = 1.5, b: float = 0.75, epsilon: float = 0.25, *, metadata_ranking: bool = True):
         self.k1 = k1
         self.b = b
         self.epsilon = epsilon
+        self.metadata_ranking = metadata_ranking
 
         # Indexed documents / chunks
         self.chunks: List[ChunkRecord] = []
@@ -82,6 +89,8 @@ class BM25Index:
         self.term_freqs: List[Counter] = []
         self.inverted_index: Dict[str, List[int]] = {}  # term -> list of chunk indices
         self.idf: Dict[str, float] = {}
+        self.titles: Dict[str, Set[str]] = {}
+        self.identifier_postings: Dict[str, List[int]] = {}
 
     def build_from_chunks(
         self,
@@ -94,6 +103,8 @@ class BM25Index:
         self.chunks = list(chunks)
         self.doc_metadata = documents if documents is not None else {}
         self.corpus_size = len(self.chunks)
+        self.titles = {doc_id: set(tokenize_text(doc.title)) for doc_id, doc in self.doc_metadata.items()}
+        self.identifier_postings = {}
 
         if self.corpus_size == 0:
             self.avg_doc_len = 0.0
@@ -109,6 +120,8 @@ class BM25Index:
         self.inverted_index = {}
 
         # Tokenize each chunk and calculate term frequencies
+        references = {doc_id: set(tokenize_text(doc.circular_number)) for doc_id, doc in self.doc_metadata.items()
+                      if doc.circular_number}
         for idx, chunk in enumerate(self.chunks):
             tokens = tokenize_text(chunk.text)
             doc_len = len(tokens)
@@ -117,6 +130,9 @@ class BM25Index:
 
             tf = Counter(tokens)
             self.term_freqs.append(tf)
+            for reference in references.get(chunk.document_id, ()):
+                if any(c.isdigit() for c in reference) and (len(reference) >= 5 or any(c in reference for c in "-/.")):
+                    self.identifier_postings.setdefault(reference, []).append(idx)
 
             for term in tf.keys():
                 if term not in self.inverted_index:
@@ -141,6 +157,7 @@ class BM25Index:
         query: str,
         top_k: int = 5,
         filters: Optional[RetrievalFilter] = None,
+        raw_query: Optional[str] = None,
     ) -> RetrievalResponse:
         """
         Execute BM25 lexical search over indexed chunks with optional pre-fusion metadata filtering.
@@ -154,21 +171,38 @@ class BM25Index:
         if top_k <= 0 or self.corpus_size == 0:
             return RetrievalResponse(query=query, total_results=0, results=[])
 
-        query_tokens = tokenize_text(query)
+        query_tokens = list(dict.fromkeys(tokenize_text(query)))
         if not query_tokens:
             return RetrievalResponse(query=query, total_results=0, results=[])
 
         # Candidate chunks that contain at least one query term
         candidate_indices: Set[int] = set()
+        exact_candidates = set()
+        active_terms = {}
         for token in query_tokens:
+            if self.metadata_ranking:
+                exact_candidates.update(self.identifier_postings.get(token, ()))
             if token in self.inverted_index:
-                candidate_indices.update(self.inverted_index[token])
+                active_terms[token] = 1.0
+            elif self.metadata_ranking and token.isalpha() and len(token) > 4:
+                variants = [token[:-1]] if token.endswith("s") else [token + "s"]
+                if token.endswith("ies"):
+                    variants.append(token[:-3] + "y")
+                for variant in variants:
+                    if variant in self.inverted_index:
+                        active_terms[variant] = max(0.6, active_terms.get(variant, 0.0))
+        for token in active_terms:
+            candidate_indices.update(self.inverted_index[token])
+        candidate_indices.update(exact_candidates)
 
         if not candidate_indices:
             return RetrievalResponse(query=query, total_results=0, results=[])
 
         # Score candidate chunks
         scores: List[Tuple[float, str, int]] = []  # (score, chunk_id, idx)
+        query_terms = set(query_tokens)
+        phrases = [" ".join(tokenize_text(value)) for value in re.findall(r'"([^"\n]{1,120})"', raw_query or query)]
+        phrases = [phrase for phrase in phrases if phrase and " " in phrase][:3]
 
         for idx in candidate_indices:
             chunk = self.chunks[idx]
@@ -183,23 +217,31 @@ class BM25Index:
             tf_map = self.term_freqs[idx]
             len_norm = 1.0 - self.b + self.b * (doc_len / self.avg_doc_len if self.avg_doc_len > 0 else 1.0)
 
-            for token in query_tokens:
+            for token, weight in active_terms.items():
                 if token in tf_map:
                     tf = tf_map[token]
                     idf = self.idf[token]
                     # Okapi BM25 formula: IDF * (TF * (k1 + 1)) / (TF + k1 * (1 - b + b * (doc_len / avg_len)))
                     num = tf * (self.k1 + 1.0)
                     denom = tf + self.k1 * len_norm
-                    score += idf * (num / denom)
+                    score += weight * idf * (num / denom)
 
-            if score > 0.0:
+            if self.metadata_ranking:
+                title_matches = query_terms.intersection(self.titles.get(chunk.document_id, ()))
+                heading = chunk.metadata.get("section_heading")
+                heading_matches = query_terms.intersection(tokenize_text(heading)) if isinstance(heading, str) else set()
+                score += 0.35 * len(title_matches) + 0.20 * len(heading_matches)
+                if phrases:
+                    text_terms = " " + " ".join(tokenize_text(chunk.text)) + " "
+                    score += sum(1.0 for phrase in phrases if f" {phrase} " in text_terms)
+                if idx in exact_candidates:
+                    score += 1.0
+
+            if score > 0.0 or idx in exact_candidates:
                 scores.append((score, chunk.chunk_id, idx))
 
         # Stable sort: score DESC, chunk_id ASC
-        scores.sort(key=lambda x: (-x[0], x[1]))
-
-        # Limit to top_k
-        top_scores = scores[:top_k]
+        top_scores = heapq.nsmallest(top_k, scores, key=lambda x: (x[2] not in exact_candidates, -x[0], x[1]))
 
         results: List[RetrievalResult] = []
         for rank, (score, _, idx) in enumerate(top_scores, start=1):

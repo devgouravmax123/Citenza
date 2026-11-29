@@ -609,9 +609,16 @@ class DurableSnapshotStore:
                     return False
             except Exception:
                 return False
-        for artifact_name in REQUIRED_BUNDLE_ARTIFACTS:
-            if not (cache_dir / artifact_name).is_file():
-                return False
+        try:
+            manifest = SnapshotManifest.model_validate_json(manifest_file.read_bytes())
+            for name in REQUIRED_BUNDLE_ARTIFACTS:
+                artifact = cache_dir / name
+                if _is_symlink_or_reparse_point(artifact) or not artifact.is_file():
+                    return False
+                if name != "manifest.json" and compute_file_sha256(artifact) != manifest.artifact_checksums.get(name):
+                    return False
+        except (OSError, ValueError):
+            return False
         return True
 
     def get_cached_snapshot_dir(self, collection_id: str) -> Optional[Path]:
@@ -792,6 +799,9 @@ class DurableSnapshotStore:
                     if staging_dir.exists():
                         shutil.rmtree(staging_dir, ignore_errors=True)
 
+        except StorageFileNotFoundError as e:
+            logger.warning("Missing artifact in snapshot '%s' for collection '%s'.", expected_snap_id, cid)
+            raise SnapshotIntegrityError("Active snapshot artifact is missing") from e
         except Exception as e:
             logger.error(f"Failed to hydrate snapshot '{expected_snap_id}' for collection '{cid}': {e}", exc_info=True)
             raise e

@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useRef, type FormEvent } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { keepDialogFocus } from './dialogKeyboard';
 import { useAuth } from '../context/AuthContext';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { WorkspaceRole, WorkspaceMember, CollectionIngestionJob, CollectionDocument } from '../types/workspace';
@@ -70,6 +71,8 @@ export function WorkspaceManageModal({
 
   // Documents & Ingestion state
   const [selectedDocColId, setSelectedDocColId] = useState<string>('');
+  const downloadRequest = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => downloadRequest.current?.abort(), [activeWorkspace?.id, selectedDocColId, isOpen, token]);
   const [jobs, setJobs] = useState<CollectionIngestionJob[]>([]);
   const [isJobsLoading, setIsJobsLoading] = useState(false);
   const [jobsError, setJobsError] = useState<string | null>(null);
@@ -190,35 +193,12 @@ export function WorkspaceManageModal({
     return () => clearInterval(timer);
   }, [isOpen, activeTab, selectedDocColId, jobs, loadCollectionData]);
 
-  const modalRef = useRef<HTMLDivElement>(null);
-
-  // Lock background scroll when modal is open
+  const modalRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = originalOverflow;
-    };
-  }, [isOpen]);
-
-  // Close on Escape key press
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  // Focus modal container on open for keyboard accessibility
-  useEffect(() => {
-    if (isOpen) {
-      modalRef.current?.focus();
-    }
+    const dialog = modalRef.current;
+    if (!isOpen || !dialog) return;
+    dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -270,7 +250,7 @@ export function WorkspaceManageModal({
     e.preventDefault();
     setCreateColError(null);
 
-    const trimmedId = newColId.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const trimmedId = newColId.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
     if (trimmedId.length < 2) {
       setCreateColError('Collection identifier must be at least 2 characters.');
       return;
@@ -340,8 +320,8 @@ export function WorkspaceManageModal({
       setUploadError('Only PDF files (.pdf) are supported.');
       return;
     }
-    if (uploadFile.size > 30 * 1024 * 1024) {
-      setUploadError('File size exceeds the 30MB limit.');
+    if (uploadFile.size === 0 || uploadFile.size > 10 * 1024 * 1024) {
+      setUploadError(uploadFile.size === 0 ? 'Choose a PDF that is not empty.' : 'File size exceeds the 10 MiB limit.');
       return;
     }
 
@@ -350,6 +330,7 @@ export function WorkspaceManageModal({
     setUploadSuccess(null);
 
     try {
+      if (await uploadFile.slice(0, 5).text() !== '%PDF-') throw new Error('This file does not have a valid PDF header.');
       const res = await uploadCollectionDocument(
         activeWorkspace.id,
         selectedDocColId,
@@ -358,9 +339,8 @@ export function WorkspaceManageModal({
         uploadCircularNumber.trim() || undefined,
         token
       );
-      setUploadSuccess(
-        `Uploaded "${res.document_id}". Ingestion job queued (${res.job_id.slice(0, 8)}). Processing in background...`
-      );
+      setUploadSuccess(res.is_duplicate_registration || res.status === 'duplicate' ? 'This PDF is already in the collection.'
+        : 'Upload received. Indexing is queued for the scheduled worker.');
       setUploadFile(null);
       setUploadTitle('');
       setUploadCircularNumber('');
@@ -378,14 +358,19 @@ export function WorkspaceManageModal({
   // Handle Document Download
   const handleDownloadDoc = async (doc: CollectionDocument) => {
     if (!token || !activeWorkspace || !selectedDocColId) return;
+    downloadRequest.current?.abort();
+    const controller = new AbortController();
+    downloadRequest.current = controller;
     setDownloadingDocId(doc.document_id);
     try {
       const blob = await downloadCollectionDocumentBlob(
         activeWorkspace.id,
         selectedDocColId,
         doc.document_id,
-        token
+        token,
+        controller.signal
       );
+      if (controller.signal.aborted) return;
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -395,9 +380,9 @@ export function WorkspaceManageModal({
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to download document');
+      if (!controller.signal.aborted) alert(err instanceof Error ? err.message : 'Failed to download document');
     } finally {
-      setDownloadingDocId(null);
+      if (!controller.signal.aborted) setDownloadingDocId(null);
     }
   };
 
@@ -443,21 +428,15 @@ export function WorkspaceManageModal({
     }
   };
 
+  function closeDialog() {
+    modalRef.current?.close();
+    onClose();
+  }
   const modalContent = (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-hidden p-3 sm:p-4 md:p-6 bg-slate-950/80 backdrop-blur-sm animate-fadeIn"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={modalRef}
-        tabIndex={-1}
-        className="w-full max-w-3xl flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] min-h-0 overflow-hidden bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-4 sm:p-6 text-slate-100 outline-none"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="workspace-modal-title"
-      >
+    <dialog className="auth-dialog workspace-dialog" ref={modalRef} aria-labelledby="workspace-modal-title" onKeyDown={keepDialogFocus}
+      onCancel={event => { event.preventDefault(); closeDialog(); }}
+      onClick={event => { if (event.target === event.currentTarget) closeDialog(); }}>
+      <div className="flex flex-col p-4 sm:p-6">
         {/* Header */}
         <div className="shrink-0 flex items-start justify-between border-b border-slate-800 pb-3 sm:pb-4">
           <div>
@@ -479,7 +458,7 @@ export function WorkspaceManageModal({
             )}
           </div>
           <button
-            onClick={onClose}
+            onClick={closeDialog}
             className="text-slate-400 hover:text-slate-200 transition p-1 rounded-lg cursor-pointer"
             aria-label="Close modal"
           >
@@ -779,7 +758,7 @@ export function WorkspaceManageModal({
                                 }}
                                 className="text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-cyan-950 file:text-cyan-300 hover:file:bg-cyan-900 cursor-pointer"
                               />
-                              <p className="text-[10px] text-slate-500 mt-1">PDF format only • Maximum 30MB</p>
+                              <p className="text-[10px] text-slate-500 mt-1">PDF · 10 MiB maximum on the free profile</p>
                             </div>
 
                             <button
@@ -1048,10 +1027,11 @@ export function WorkspaceManageModal({
               )}
               <form onSubmit={handleCreateWorkspaceSubmit} className="flex flex-col gap-3">
                 <div>
-                  <label className="text-[11px] text-slate-400 block mb-1">
+                  <label htmlFor="workspace-create-name" className="text-[11px] text-slate-400 block mb-1">
                     Workspace Name *
                   </label>
                   <input
+                    id="workspace-create-name"
                     type="text"
                     placeholder="e.g. Risk & Compliance Team"
                     required
@@ -1061,10 +1041,11 @@ export function WorkspaceManageModal({
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-slate-400 block mb-1">
+                  <label htmlFor="workspace-create-slug" className="text-[11px] text-slate-400 block mb-1">
                     Slug (URL identifier, optional)
                   </label>
                   <input
+                    id="workspace-create-slug"
                     type="text"
                     placeholder="e.g. risk-compliance"
                     value={newWsSlug}
@@ -1073,10 +1054,11 @@ export function WorkspaceManageModal({
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-slate-400 block mb-1">
+                  <label htmlFor="workspace-create-description" className="text-[11px] text-slate-400 block mb-1">
                     Description (Optional)
                   </label>
                   <textarea
+                    id="workspace-create-description"
                     rows={2}
                     placeholder="What is this workspace used for?"
                     value={newWsDesc}
@@ -1096,7 +1078,7 @@ export function WorkspaceManageModal({
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 
   if (typeof document !== 'undefined' && document.body) {

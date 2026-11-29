@@ -85,6 +85,14 @@ class DocumentRepository(ABC):
         """Explicit global SHA-256 lookup across all collections/tenants."""
         pass
 
+    @abstractmethod
+    def delete_document(self, document_id: str, workspace_id: Optional[uuid.UUID] = None) -> bool:
+        """
+        Permanently delete document and its associated records from storage.
+        Returns True if deleted, False if document did not exist.
+        """
+        pass
+
 
 class ChunkRepository(ABC):
     """Abstract interface for retrieving text chunks and embeddings."""

@@ -6,6 +6,7 @@ import numpy as np
 
 DEFAULT_MODEL_NAME = "BAAI/bge-small-en-v1.5"
 DEFAULT_EMBEDDING_DIM = 384
+DEFAULT_MODEL_REVISION = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"
 
 
 class DenseEmbedder:
@@ -31,7 +32,8 @@ class DenseEmbedder:
         if self._model is None:
             try:
                 from sentence_transformers import SentenceTransformer
-                self._model = SentenceTransformer(self.model_name, device=self.device)
+                kwargs = {"revision": DEFAULT_MODEL_REVISION} if self.model_name == DEFAULT_MODEL_NAME else {}
+                self._model = SentenceTransformer(self.model_name, device=self.device, **kwargs)
             except Exception as e:
                 raise RuntimeError(
                     f"Failed to load embedding model '{self.model_name}': {e}"

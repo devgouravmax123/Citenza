@@ -5,6 +5,7 @@ interface EvidenceCardProps {
   excerpt: ValidatedExcerptItem;
   index: number;
   isHistorical?: boolean;
+  onPreview?: () => void;
 }
 
 const STATUS_BADGE_CONFIG: Record<RegulatoryStatus, { label: string; bg: string; text: string; border: string; desc: string }> = {
@@ -47,7 +48,7 @@ const STATUS_BADGE_CONFIG: Record<RegulatoryStatus, { label: string; bg: string;
 
 const TRUNCATION_CHAR_LIMIT = 280;
 
-export const EvidenceCard = ({ excerpt, index, isHistorical = false }: EvidenceCardProps) => {
+export const EvidenceCard = ({ excerpt, index, isHistorical = false, onPreview }: EvidenceCardProps) => {
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
 
   const statusCfg = STATUS_BADGE_CONFIG[excerpt.regulatory_status] || {
@@ -70,12 +71,13 @@ export const EvidenceCard = ({ excerpt, index, isHistorical = false }: EvidenceC
 
   return (
     <div
-      className={`rounded-xl border p-4 sm:p-5 transition-all ${
+      className={`evidence-card rounded-xl border p-4 sm:p-5 transition-all ${
         isHistorical
           ? 'bg-slate-950/60 border-slate-800/80 hover:border-slate-700'
           : 'bg-slate-900/90 border-slate-800 hover:border-slate-700 shadow-md'
       }`}
     >
+      {onPreview && <button type="button" className="button button-outlined evidence-preview" onClick={onPreview}>Preview cited page</button>}
       {/* Excerpt Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
         <div className="flex items-center gap-2 flex-wrap">

@@ -159,8 +159,8 @@ class TestFileRepositoryIntegration:
         factory = get_storage_factory(force_refresh=True)
         assert isinstance(factory, FileStorageRepositoryFactory)
 
-    def test_file_document_repository_reads_pilot_corpus(self):
-        factory = FileStorageRepositoryFactory(processed_dir="data/processed")
+    def test_file_document_repository_reads_pilot_corpus(self, processed_cisa):
+        factory = FileStorageRepositoryFactory(processed_dir=processed_cisa)
         doc_repo = factory.get_document_repository()
         docs = doc_repo.list_documents(collection_id="cisa_playbooks")
         assert len(doc_repo.list_all_documents_global()) >= 1
@@ -168,8 +168,8 @@ class TestFileRepositoryIntegration:
         doc_ids = {d.document_id for d in docs}
         assert "cisa_ir_playbook_2021" in doc_ids
 
-    def test_file_chunk_repository_reads_pilot_chunks(self):
-        factory = FileStorageRepositoryFactory(processed_dir="data/processed")
+    def test_file_chunk_repository_reads_pilot_chunks(self, processed_cisa):
+        factory = FileStorageRepositoryFactory(processed_dir=processed_cisa)
         chunk_repo = factory.get_chunk_repository()
         chunks = chunk_repo.list_all_chunks(collection_id="cisa_playbooks")
         assert len(chunk_repo.list_all_chunks_global()) >= 46

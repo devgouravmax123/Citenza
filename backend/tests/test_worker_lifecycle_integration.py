@@ -37,6 +37,7 @@ from app.ingestion.orchestrator import (
 )
 from app.ingestion.worker import get_repository_factory, run_worker_daemon
 from app.ingestion.downloader import SecurePDFDownloader
+from app.storage.local import LocalStorageAdapter
 from app.retrieval.dense_embedder import DenseEmbedder
 from app.persistence.postgres import PostgresStorageRepositoryFactory
 from app.persistence.worker_procedure_repo import (
@@ -118,7 +119,7 @@ def worker_procedure_repo(pg_session_factory):
     return PostgresWorkerProcedureRepository(session_factory=pg_session_factory)
 
 
-def test_worker_claim_job_via_procedure_repo(storage_factory, worker_procedure_repo, clean_test_data, pg_session_factory):
+def test_worker_claim_job_via_procedure_repo(storage_factory, worker_procedure_repo, clean_test_data, pg_session_factory, tmp_path):
     """
     Test 1 & 2: Worker successfully claims job using PostgresWorkerProcedureRepository
     and passes the raw string claim token into process_job() unchanged.
@@ -139,7 +140,9 @@ def test_worker_claim_job_via_procedure_repo(storage_factory, worker_procedure_r
 
     pdf_bytes = create_test_pdf_bytes(["Worker Polling Claim Lifecycle Test Content."])
     transport = httpx.MockTransport(lambda req: httpx.Response(200, content=pdf_bytes))
-    downloader = SecurePDFDownloader(allow_http_for_test=True, custom_transport=transport)
+    downloader = SecurePDFDownloader(
+        allow_http_for_test=True, staging_dir=tmp_path / "staging", custom_transport=transport
+    )
     embedder = MockEmbedder()
 
     token_captured = []
@@ -154,6 +157,9 @@ def test_worker_claim_job_via_procedure_repo(storage_factory, worker_procedure_r
         downloader=downloader,
         embedder=embedder,
         worker_procedure_repo=worker_procedure_repo,
+        indexes_dir=tmp_path / "indexes",
+        processed_dir=tmp_path / "processed",
+        storage_adapter=LocalStorageAdapter(tmp_path / "objects"),
     )
 
     worker = IngestionWorker(
@@ -255,6 +261,7 @@ def test_missing_worker_database_url_fails_clearly(monkeypatch):
     Test 7: If DATABASE_URL is set but WORKER_DATABASE_URL is absent/empty,
     get_repository_factory() must raise ValueError and NEVER silently fall back.
     """
+    monkeypatch.setattr("app.core.config._settings", None)
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://postgres:pass@localhost:5432/api_db")
     monkeypatch.delenv("WORKER_DATABASE_URL", raising=False)
 
@@ -271,6 +278,7 @@ def test_worker_database_connection_separation(monkeypatch):
     worker_url = "postgresql+psycopg://worker_user:worker_pass@localhost:5432/worker_db"
     api_url = "postgresql+psycopg://api_user:api_pass@localhost:5432/api_db"
 
+    monkeypatch.setattr("app.core.config._settings", None)
     monkeypatch.setenv("DATABASE_URL", api_url)
     monkeypatch.setenv("WORKER_DATABASE_URL", worker_url)
 
@@ -332,7 +340,10 @@ def test_engine_disposal_on_normal_and_exceptional_shutdown(monkeypatch):
     mock_factory.get_ingestion_job_repository.return_value = MagicMock()
 
     monkeypatch.setattr("app.ingestion.worker.get_repository_factory", lambda: mock_factory)
-    monkeypatch.setattr("app.ingestion.worker.IngestionWorker.run_loop", lambda self, max_jobs: 0)
+    monkeypatch.setattr(
+        "app.ingestion.worker.IngestionWorker.run_loop",
+        lambda self, *, max_jobs, exit_when_idle, timeout_seconds: 0,
+    )
 
     exit_code = run_worker_daemon(max_jobs=1)
     assert exit_code == 0
@@ -340,7 +351,7 @@ def test_engine_disposal_on_normal_and_exceptional_shutdown(monkeypatch):
 
     # 2. Exceptional shutdown with mock postgres factory
     mock_factory.engine.reset_mock()
-    def failing_loop(self, max_jobs):
+    def failing_loop(self, *, max_jobs, exit_when_idle, timeout_seconds):
         raise RuntimeError("Fatal worker loop error")
     monkeypatch.setattr("app.ingestion.worker.IngestionWorker.run_loop", failing_loop)
 
@@ -351,12 +362,15 @@ def test_engine_disposal_on_normal_and_exceptional_shutdown(monkeypatch):
     # 3. Factory without engine (e.g. FileStorageRepositoryFactory) does not fail
     file_factory = FileStorageRepositoryFactory(processed_dir="data/processed")
     monkeypatch.setattr("app.ingestion.worker.get_repository_factory", lambda: file_factory)
-    monkeypatch.setattr("app.ingestion.worker.IngestionWorker.run_loop", lambda self, max_jobs: 0)
+    monkeypatch.setattr(
+        "app.ingestion.worker.IngestionWorker.run_loop",
+        lambda self, *, max_jobs, exit_when_idle, timeout_seconds: 0,
+    )
     exit_code = run_worker_daemon(max_jobs=1)
     assert exit_code == 0
 
 
-def test_shutdown_during_in_flight_job_allows_completion(storage_factory, worker_procedure_repo, clean_test_data, pg_session_factory):
+def test_shutdown_during_in_flight_job_allows_completion(storage_factory, worker_procedure_repo, clean_test_data, pg_session_factory, tmp_path):
     """
     Test 12: Stopping worker while job is actively running allows in-flight job to finish,
     joins heartbeat thread, and prevents subsequent jobs from being claimed.
@@ -385,15 +399,25 @@ def test_shutdown_during_in_flight_job_allows_completion(storage_factory, worker
 
     pdf_bytes = create_test_pdf_bytes(["In-flight job page content."])
     transport = httpx.MockTransport(lambda req: httpx.Response(200, content=pdf_bytes, headers={"Content-Type": "application/pdf"}))
-    downloader = SecurePDFDownloader(allow_http_for_test=True, custom_transport=transport)
+    downloader = SecurePDFDownloader(
+        allow_http_for_test=True, staging_dir=tmp_path / "staging", custom_transport=transport
+    )
+    orchestrator = IngestionOrchestrator(
+        repository_factory=storage_factory,
+        downloader=downloader,
+        embedder=MockEmbedder(),
+        worker_procedure_repo=worker_procedure_repo,
+        indexes_dir=tmp_path / "indexes",
+        processed_dir=tmp_path / "processed",
+        storage_adapter=LocalStorageAdapter(tmp_path / "objects"),
+    )
 
     worker = IngestionWorker(
         repository_factory=storage_factory,
+        orchestrator=orchestrator,
         worker_procedure_repo=worker_procedure_repo,
         poll_interval_seconds=0.1,
     )
-    worker.orchestrator.downloader = downloader
-    worker.orchestrator.embedder = MockEmbedder()
 
     # Hook into orchestrator.process_job to signal worker.stop() mid-flight
     orig_process_job = worker.orchestrator.process_job

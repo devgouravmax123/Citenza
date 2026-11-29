@@ -407,6 +407,8 @@ class CorpusImporter:
         """
         issue_d = parse_date(doc_record.issue_date)
         effective_d = parse_date(doc_record.effective_date)
+        workspace_id = uuid.UUID(str(doc_record.workspace_id)) if doc_record.workspace_id else uuid.UUID(int=0)
+        collection_id = doc_record.collection_id or "general_synthetic"
 
         # 1. Logical document
         doc_model = session.execute(
@@ -414,8 +416,6 @@ class CorpusImporter:
         ).scalar_one_or_none()
 
         if not doc_model:
-            workspace_id = getattr(doc_record, "workspace_id", None) or uuid.UUID("00000000-0000-0000-0000-000000000001")
-            collection_id = getattr(doc_record, "collection_id", None) or "general_synthetic"
             doc_model = RegulatoryDocumentModel(
                 id=doc_record.document_id,
                 workspace_id=workspace_id,
@@ -429,6 +429,8 @@ class CorpusImporter:
             session.add(doc_model)
             stats.documents_inserted += 1
         else:
+            if (doc_model.workspace_id, doc_model.collection_id) != (workspace_id, collection_id):
+                raise ValueError("Document ID is already assigned to another workspace or collection")
             stats.documents_already_present += 1
             # Update mutable metadata if needed
             doc_model.circular_number = doc_record.circular_number

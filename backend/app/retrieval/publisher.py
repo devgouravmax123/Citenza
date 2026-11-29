@@ -184,6 +184,32 @@ class IndexPublisher:
             logger.warning(f"Malformed active_snapshot.json pointer at '{pointer_path}': {e}")
             return None
 
+    def deactivate_snapshot(self) -> None:
+        """
+        Safely clears and deactivates any active snapshot for this collection (e.g. when all documents are deleted).
+        """
+        from app.services.erasure import publication_lock
+        with publication_lock(self.factory, self.collection_id):
+            self._remove_active_pointer()
+
+    def _remove_active_pointer(self):
+        # 1. Remove local pointer
+        if self.active_pointer_path.exists():
+            try:
+                self.active_pointer_path.unlink()
+                logger.info(f"Deactivated local active snapshot pointer for collection '{self.collection_id}'.")
+            except Exception as e:
+                logger.warning(f"Error removing local active pointer for '{self.collection_id}': {e}")
+
+        # 2. Remove remote pointer if remote storage
+        if not isinstance(self.storage_adapter, LocalStorageAdapter):
+            remote_key = self.durable_store.get_active_pointer_key(self.collection_id)
+            try:
+                self.storage_adapter.delete_file(remote_key)
+                logger.info(f"Deactivated remote active snapshot pointer for collection '{self.collection_id}'.")
+            except Exception as e:
+                logger.warning(f"Error deleting remote active pointer for '{self.collection_id}': {e}")
+
     def get_active_manifest(self) -> Optional[SnapshotManifest]:
         """Read and validate the manifest of the active snapshot."""
         pointer = self.get_active_pointer()
@@ -291,7 +317,20 @@ class IndexPublisher:
                 return False
         return True
 
-    def build_and_publish_snapshot(
+    def build_and_publish_snapshot(self, snapshot_id=None, dry_run=False) -> PublicationResult:
+        from app.services.erasure import publication_lock
+        with publication_lock(self.factory, self.collection_id):
+            from app.persistence.postgres import PostgresStorageRepositoryFactory
+            if isinstance(self.factory, PostgresStorageRepositoryFactory):
+                from sqlalchemy import text
+                with self.factory.session_factory() as session:
+                    retired = session.scalar(text("SELECT 1 FROM app.private_erasure WHERE collection_id=:cid AND document_id=''"),
+                                             {"cid": self.collection_id})
+                if retired:
+                    return PublicationResult(success=False, message="Collection access revoked")
+            return self.build_under_lock(snapshot_id, dry_run)
+
+    def build_under_lock(
         self,
         snapshot_id: Optional[str] = None,
         dry_run: bool = False,
@@ -465,8 +504,23 @@ class IndexPublisher:
                     message=f"Dry run: candidate snapshot built and validated successfully for collection '{self.collection_id}'.",
                 )
 
+            from app.persistence.postgres import PostgresStorageRepositoryFactory
+            if isinstance(self.factory, PostgresStorageRepositoryFactory):
+                from sqlalchemy import text
+                with self.factory.session_factory() as session:
+                    revoked = set(session.execute(text(
+                        "SELECT document_id FROM app.private_erasure WHERE collection_id=:cid"
+                    ), {"cid": self.collection_id}).scalars())
+                if "" in revoked or revoked.intersection(published_documents_map):
+                    shutil.rmtree(staging_dir, ignore_errors=True)
+                    return PublicationResult(
+                        success=False,
+                        snapshot_id=snap_id,
+                        message="Snapshot contains content revoked during publication.",
+                        error_details="StaleSnapshotWriterError",
+                    )
             # Anti-Race Guard: Verify guest collection was not purged during snapshot build
-            if self.collection_id.startswith("guest_col_"):
+            elif self.collection_id.startswith("guest_col_"):
                 session_factory = getattr(self.factory, "session_factory", None)
                 if session_factory is not None:
                     try:

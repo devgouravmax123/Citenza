@@ -4,7 +4,9 @@ Path prefixes:
   - /api/v1/workspaces/{workspace_id}/collections (Workspace-scoped operations)
   - /api/v1/collections (Direct collection lookup and mutation)
 """
+from datetime import datetime, timezone
 import logging
+import shutil
 from typing import List, Optional, Dict, Any, Set
 import uuid
 
@@ -12,9 +14,11 @@ from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File,
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import func
+from sqlalchemy import func, text
 from pathlib import Path
 
+from app.services.erasure import reserve_upload, finish_upload, upload_digest, upload_key
+from app.core.request_work import bounded_request
 from app.core.config import get_settings
 from app.api.deps import get_db_session, get_current_user
 from app.api.workspace_deps import (
@@ -26,11 +30,14 @@ from app.api.workspace_deps import (
 )
 from app.models.auth import UserModel, WorkspaceModel, WorkspaceMembershipModel
 from app.models.collection import CollectionModel
+from app.models.query_history import QueryHistoryModel
 from app.persistence.models import RegulatoryDocumentModel, IngestionJobModel, DocumentVersionModel
 from app.schemas.workspace import (
     CollectionCreateRequest,
     CollectionUpdateRequest,
     CollectionDetailResponse,
+    DocumentDeleteResponse,
+    CollectionDeleteResponse,
 )
 from app.schemas.collection_ingestion import (
     CollectionIngestionJobCreateRequest,
@@ -52,7 +59,7 @@ from app.storage import (
 )
 from app.retrieval.publisher import IndexPublisher
 from app.persistence.file_repo import FileStorageRepositoryFactory
-from app.persistence.postgres import PostgresStorageRepositoryFactory
+from app.persistence.postgres import get_api_repository_factory
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +206,8 @@ def create_collection_ingestion_job(
     # Check for existing job by idempotency key
     existing_job = (
         db.query(IngestionJobModel)
-        .filter(IngestionJobModel.idempotency_key == payload.idempotency_key)
+        .filter(IngestionJobModel.idempotency_key == payload.idempotency_key,
+                IngestionJobModel.workspace_id == col.workspace_id, IngestionJobModel.collection_id == col.id)
         .first()
     )
     if existing_job:
@@ -226,7 +234,7 @@ def create_collection_ingestion_job(
     # Determine or generate document ID
     doc_id = payload.document_id
     if not doc_id:
-        doc_id = f"doc_{uuid.uuid4().hex[:12]}"
+        doc_id = f"doc_{uuid.uuid4().hex}"
 
     # Ensure document record exists with matching workspace and collection ownership
     doc = db.query(RegulatoryDocumentModel).filter(RegulatoryDocumentModel.id == doc_id).first()
@@ -294,7 +302,7 @@ def create_collection_ingestion_job(
 def _get_index_publisher(collection_id: str) -> IndexPublisher:
     settings = get_settings()
     if settings.is_database_enabled and settings.database_url:
-        factory = PostgresStorageRepositoryFactory(settings.database_url)
+        factory = get_api_repository_factory(settings)
     else:
         factory = FileStorageRepositoryFactory(processed_dir=settings.processed_dir)
     return IndexPublisher(
@@ -304,6 +312,15 @@ def _get_index_publisher(collection_id: str) -> IndexPublisher:
         collection_id=collection_id,
         storage_adapter=get_storage_adapter(settings),
     )
+
+
+def _get_retrieval_service_instance():
+    try:
+        from app.api.v1.query import get_retrieval_service
+        return get_retrieval_service()
+    except Exception as e:
+        logger.warning(f"Could not resolve shared RetrievalService instance: {e}")
+        return None
 
 
 def _to_job_status_response(job: IngestionJobModel, published_doc_ids: set) -> CollectionIngestionJobStatusResponse:
@@ -340,7 +357,8 @@ def _to_job_status_response(job: IngestionJobModel, published_doc_ids: set) -> C
     status_code=status.HTTP_202_ACCEPTED,
     summary="Upload a private document PDF for background ingestion into an authorized collection",
 )
-async def upload_collection_document(
+@bounded_request
+def upload_collection_document(
     workspace_id: uuid.UUID,
     collection_id: str,
     file: UploadFile = File(...),
@@ -373,6 +391,8 @@ async def upload_collection_document(
             detail="System collections cannot be modified via upload.",
         )
 
+    # Serialize concurrent registrations in this collection through commit.
+    db.refresh(col, with_for_update=True)
     # Validate file extension
     filename = file.filename or ""
     if not filename.lower().endswith(".pdf"):
@@ -383,8 +403,35 @@ async def upload_collection_document(
 
     # Persist uploaded file via storage adapter
     settings = get_settings()
+    _, digest = upload_digest(file.file, settings.max_upload_bytes)
+    # Deterministic duplicate check by SHA-256 within this collection
+    existing_job = (
+        db.query(IngestionJobModel)
+        .filter(
+            IngestionJobModel.workspace_id == col.workspace_id,
+            IngestionJobModel.collection_id == col.id,
+            IngestionJobModel.sha256 == digest,
+        )
+        .first()
+    )
+    if existing_job:
+        return CollectionIngestionJobResponse(
+            job_id=existing_job.id,
+            workspace_id=existing_job.workspace_id,
+            collection_id=existing_job.collection_id,
+            document_id=existing_job.document_id,
+            source_url=existing_job.source_url,
+            status=existing_job.status,
+            stage=existing_job.stage,
+            idempotency_key=existing_job.idempotency_key or "",
+            is_duplicate_registration=True,
+            message=f"An identical document (SHA-256 {digest[:12]}...) is already registered in this collection.",
+            created_at=existing_job.created_at,
+        )
+
     storage_adapter = get_storage_adapter(settings)
-    doc_id = f"doc_{uuid.uuid4().hex[:12]}"
+    doc_id = f"doc_{uuid.uuid4().hex}"
+    reserve_upload(db, col.workspace_id, col.id, doc_id)
 
     try:
         save_res = storage_adapter.save_upload_stream(
@@ -411,34 +458,6 @@ async def upload_collection_document(
             detail="Failed to store uploaded document.",
         )
 
-    # Deterministic duplicate check by SHA-256 within this collection
-    existing_job = (
-        db.query(IngestionJobModel)
-        .filter(
-            IngestionJobModel.workspace_id == col.workspace_id,
-            IngestionJobModel.collection_id == col.id,
-            IngestionJobModel.sha256 == save_res.sha256,
-            IngestionJobModel.status.in_(["queued", "processing", "completed"]),
-        )
-        .first()
-    )
-    if existing_job:
-        # Fix 3 (Milestone 10.2): Clean up redundant upload artifact on duplicate detection
-        storage_adapter.delete_file(save_res.source_uri)
-        return CollectionIngestionJobResponse(
-            job_id=existing_job.id,
-            workspace_id=existing_job.workspace_id,
-            collection_id=existing_job.collection_id,
-            document_id=existing_job.document_id,
-            source_url=existing_job.source_url,
-            status=existing_job.status,
-            stage=existing_job.stage,
-            idempotency_key=existing_job.idempotency_key or "",
-            is_duplicate_registration=True,
-            message=f"An identical document (SHA-256 {save_res.sha256[:12]}...) is already registered in this collection.",
-            created_at=existing_job.created_at,
-        )
-
     doc_title = title.strip() if title and title.strip() else (filename or f"Uploaded Document {doc_id}")
     doc = RegulatoryDocumentModel(
         id=doc_id,
@@ -448,14 +467,11 @@ async def upload_collection_document(
         workspace_id=col.workspace_id,
         collection_id=col.id,
     )
-    db.add(doc)
-    db.flush()
-
     job_id = uuid.uuid4()
     job = IngestionJobModel(
         id=job_id,
         source_url=save_res.source_uri,
-        idempotency_key=f"upload_{save_res.sha256[:16]}_{job_id.hex[:8]}",
+        idempotency_key=upload_key(col.workspace_id, col.id, digest),
         document_id=doc.id,
         workspace_id=col.workspace_id,
         collection_id=col.id,
@@ -465,14 +481,15 @@ async def upload_collection_document(
         attempt_count=0,
         max_attempts=3,
     )
-    db.add(job)
     try:
+        db.add(doc)
+        db.flush()
+        db.add(job)
+        finish_upload(db, doc_id)
         db.commit()
-        db.refresh(job)
-    except IntegrityError as e:
+    except IntegrityError:
         db.rollback()
-        storage_adapter.delete_file(save_res.source_uri)
-        logger.error(f"IntegrityError creating upload ingestion job: {e}")
+        logger.warning("Upload registration conflicted")
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Document upload registration conflict.",
@@ -749,6 +766,189 @@ def download_collection_document(
 
 
 # -------------------------------------------------------------------------
+# Document & Collection Deletion Helpers & Endpoints (Master Prompt 39)
+# -------------------------------------------------------------------------
+
+@workspace_collections_router.get("/{collection_id}/cleanup")
+def cleanup_status(
+    collection_id: str,
+    document_id: str = "",
+    auth_ctx: WorkspaceAuthContext = Depends(require_workspace_reader),
+    db: Session = Depends(get_db_session),
+):
+    return _cleanup_status(db, auth_ctx.workspace.id, collection_id, document_id)
+
+
+def _cleanup_status(db, workspace_id, collection_id, document_id):
+    row = db.execute(text("SELECT state, attempts, completed_at FROM app.private_erasure "
+                          "WHERE workspace_id=:ws AND collection_id=:cid AND document_id=:did"),
+                     {"ws": workspace_id, "cid": collection_id, "did": document_id}).mappings().first()
+    if row is None:
+        raise HTTPException(404, "Deletion request not found.")
+    return dict(row)
+
+
+def retained_claim(claim, document_id):
+    if not isinstance(claim, dict) or claim.get("document_id") == document_id:
+        return False
+    citations = claim.get("citations")
+    return bool(citations) and all(
+        isinstance(source, dict) and source.get("document_id")
+        and source["document_id"] != document_id for source in citations
+    )
+
+
+def _perform_document_deletion(
+    db: Session,
+    workspace_id: uuid.UUID,
+    col: CollectionModel,
+    document_id: str,
+) -> DocumentDeleteResponse:
+    """Revoke document access and record cleanup through the deletion trigger."""
+    if col.is_system or col.is_public:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="System and public collections cannot be modified or deleted.",
+        )
+
+    db.refresh(col, with_for_update=True)
+    doc = (
+        db.query(RegulatoryDocumentModel)
+        .filter(
+            RegulatoryDocumentModel.id == document_id,
+            RegulatoryDocumentModel.workspace_id == workspace_id,
+            func.lower(RegulatoryDocumentModel.collection_id) == col.id.lower(),
+        )
+        .first()
+    )
+    if not doc:
+        receipt = _cleanup_status(db, workspace_id, col.id, document_id)
+        return DocumentDeleteResponse(
+            status=receipt["state"], collection_id=col.id, document_id=document_id,
+            remaining_documents=db.query(RegulatoryDocumentModel).filter_by(
+                workspace_id=workspace_id, collection_id=col.id).count(),
+            message="Document access revoked. See cleanup status for physical erasure progress.",
+        )
+
+    # 3. Scrub sensitive citation excerpts from query history (Phase 7)
+    hist_records = (
+        db.query(QueryHistoryModel)
+        .filter(
+            QueryHistoryModel.workspace_id == workspace_id,
+            QueryHistoryModel.collection_id == col.id,
+        )
+        .all()
+    )
+    for h in hist_records:
+        # A claim without complete provenance cannot safely retain a derived answer.
+        claims = h.claim_citations or []
+        if not claims or not all(retained_claim(claim, doc.id) for claim in claims):
+            db.delete(h)
+
+    # Let database cascades run under FK ownership, without ORM child DELETEs.
+    db.query(RegulatoryDocumentModel).filter_by(
+        id=document_id, workspace_id=workspace_id, collection_id=col.id
+    ).delete(synchronize_session=False)
+    remaining_docs = db.query(RegulatoryDocumentModel).filter_by(
+        workspace_id=workspace_id, collection_id=col.id
+    ).count()
+    db.commit()
+
+    return DocumentDeleteResponse(
+        status="cleanup_pending",
+        document_id=document_id,
+        collection_id=col.id,
+        remaining_documents=remaining_docs,
+        message=f"Document '{document_id}' access revoked. Physical cleanup is pending.",
+    )
+
+
+def _perform_collection_deletion(
+    db: Session,
+    workspace_id: uuid.UUID,
+    col: CollectionModel,
+) -> CollectionDeleteResponse:
+    """Delete scoped parents in one transaction and enqueue durable cleanup."""
+    if col.is_system or col.is_public:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="System and public collections cannot be deleted.",
+        )
+
+    db.refresh(col, with_for_update=True)
+    col_id = col.id
+    ws_id = col.workspace_id
+
+    db.query(QueryHistoryModel).filter_by(workspace_id=ws_id, collection_id=col_id).delete(synchronize_session=False)
+    db.query(RegulatoryDocumentModel).filter_by(workspace_id=ws_id, collection_id=col_id).delete(synchronize_session=False)
+    db.query(CollectionModel).filter_by(workspace_id=ws_id, id=col_id).delete(synchronize_session=False)
+    db.commit()
+
+    return CollectionDeleteResponse(
+        status="cleanup_pending",
+        collection_id=col_id,
+        workspace_id=ws_id,
+        message=f"Collection '{col_id}' access revoked. Physical cleanup is pending.",
+    )
+
+
+@workspace_collections_router.delete(
+    "/{collection_id}/documents/{document_id}",
+    response_model=DocumentDeleteResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Permanently delete a document from an authorized collection",
+)
+def delete_collection_document(
+    workspace_id: uuid.UUID,
+    collection_id: str,
+    document_id: str,
+    auth_ctx: WorkspaceAuthContext = Depends(require_workspace_contributor),
+    db: Session = Depends(get_db_session),
+) -> DocumentDeleteResponse:
+    col = (
+        db.query(CollectionModel)
+        .filter(
+            CollectionModel.workspace_id == auth_ctx.workspace.id,
+            func.lower(CollectionModel.id) == collection_id.lower(),
+        )
+        .first()
+    )
+    if not col:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Collection not found in workspace.",
+        )
+    return _perform_document_deletion(db, auth_ctx.workspace.id, col, document_id)
+
+
+@workspace_collections_router.delete(
+    "/{collection_id}",
+    response_model=CollectionDeleteResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Permanently delete a collection from an authorized workspace",
+)
+def delete_workspace_collection(
+    workspace_id: uuid.UUID,
+    collection_id: str,
+    auth_ctx: WorkspaceAuthContext = Depends(require_workspace_admin),
+    db: Session = Depends(get_db_session),
+) -> CollectionDeleteResponse:
+    col = (
+        db.query(CollectionModel)
+        .filter(
+            CollectionModel.workspace_id == auth_ctx.workspace.id,
+            func.lower(CollectionModel.id) == collection_id.lower(),
+        )
+        .first()
+    )
+    if not col:
+        receipt = _cleanup_status(db, auth_ctx.workspace.id, collection_id, "")
+        return CollectionDeleteResponse(status=receipt["state"], workspace_id=auth_ctx.workspace.id,
+                                        collection_id=collection_id, message="Collection access revoked.")
+    return _perform_collection_deletion(db, auth_ctx.workspace.id, col)
+
+
+# -------------------------------------------------------------------------
 # Direct Collection Endpoints (Lookup & Mutation)
 # -------------------------------------------------------------------------
 
@@ -778,6 +978,8 @@ def get_collection(
 
     # System collections or public collections are globally accessible
     if col.is_system or col.is_public:
+        if get_settings().deployment_profile == "render-free":
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection not found.")
         return CollectionDetailResponse.model_validate(col)
 
     # For private collections, verify user has membership in owning workspace
@@ -853,5 +1055,88 @@ def update_collection(
 
     logger.info(f"Collection updated: {col.id} by user={user.id}")
     return CollectionDetailResponse.model_validate(col)
+
+
+@collections_router.delete(
+    "/{collection_id}",
+    response_model=CollectionDeleteResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Permanently delete a collection",
+)
+def delete_collection_direct(
+    collection_id: str,
+    user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+) -> CollectionDeleteResponse:
+    col = db.query(CollectionModel).filter(func.lower(CollectionModel.id) == collection_id.lower()).first()
+    if not col:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Collection not found.",
+        )
+
+    if col.is_system or col.is_public:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="System and public collections cannot be deleted.",
+        )
+
+    mem = (
+        db.query(WorkspaceMembershipModel)
+        .filter(
+            WorkspaceMembershipModel.workspace_id == col.workspace_id,
+            WorkspaceMembershipModel.user_id == user.id,
+        )
+        .first()
+    )
+    if not mem or mem.role not in ("owner", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND if not mem else status.HTTP_403_FORBIDDEN,
+            detail="Collection not found." if not mem else "Insufficient permissions to delete collection.",
+        )
+
+    return _perform_collection_deletion(db, col.workspace_id, col)
+
+
+@collections_router.delete(
+    "/{collection_id}/documents/{document_id}",
+    response_model=DocumentDeleteResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Permanently delete a document from a collection",
+)
+def delete_collection_document_direct(
+    collection_id: str,
+    document_id: str,
+    user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db_session),
+) -> DocumentDeleteResponse:
+    col = db.query(CollectionModel).filter(func.lower(CollectionModel.id) == collection_id.lower()).first()
+    if not col:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Collection not found.",
+        )
+
+    if col.is_system or col.is_public:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="System and public collections cannot be modified or deleted.",
+        )
+
+    mem = (
+        db.query(WorkspaceMembershipModel)
+        .filter(
+            WorkspaceMembershipModel.workspace_id == col.workspace_id,
+            WorkspaceMembershipModel.user_id == user.id,
+        )
+        .first()
+    )
+    if not mem or mem.role not in ("owner", "admin", "member"):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND if not mem else status.HTTP_403_FORBIDDEN,
+            detail="Collection not found." if not mem else "Insufficient permissions to delete document.",
+        )
+
+    return _perform_document_deletion(db, col.workspace_id, col, document_id)
 
 None

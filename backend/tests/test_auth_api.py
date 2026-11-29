@@ -27,7 +27,7 @@ from app.main import app
 from app.core.config import get_settings
 from app.core.auth import hash_password, verify_password, create_access_token
 from app.models.auth import UserModel
-from app.api.deps import get_db_session
+from app.api.deps import get_db_session, get_db_session_optional
 
 from tests.db_test_guard import get_approved_test_db_url
 
@@ -71,9 +71,11 @@ def client(db_session):
             pass
 
     app.dependency_overrides[get_db_session] = _override_get_db_session
+    app.dependency_overrides[get_db_session_optional] = _override_get_db_session
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.pop(get_db_session, None)
+    app.dependency_overrides.pop(get_db_session_optional, None)
 
 
 def test_signup_success_and_argon2_hashing(client, db_session):

@@ -264,8 +264,11 @@ def test_restricted_worker_full_lifecycle_happy_path(
     admin_session,
     restricted_worker_login,
     restricted_session_factory,
+    tmp_path,
 ):
     """Step 4: Execute the complete worker ingestion lifecycle using ONLY the restricted login."""
+    from app.storage.local import LocalStorageAdapter
+
     # 1. Seed document and job via admin_session
     doc_id = f"doc_{uuid.uuid4().hex[:8]}"
     job_id = uuid.uuid4()
@@ -275,7 +278,9 @@ def test_restricted_worker_full_lifecycle_happy_path(
         "SEBI Master Circular on Portfolio Managers. Section 2: Investment advisory guidelines.",
     ])
     transport = httpx.MockTransport(lambda req: httpx.Response(200, content=pdf_bytes))
-    downloader = SecurePDFDownloader(allow_http_for_test=True, custom_transport=transport)
+    downloader = SecurePDFDownloader(
+        allow_http_for_test=True, staging_dir=tmp_path / "staging", custom_transport=transport
+    )
     embedder = MockEmbedder(dim=384)
 
     admin_session.execute(
@@ -303,6 +308,9 @@ def test_restricted_worker_full_lifecycle_happy_path(
         downloader=downloader,
         embedder=embedder,
         worker_procedure_repo=worker_proc_repo,
+        indexes_dir=tmp_path / "indexes",
+        processed_dir=tmp_path / "processed",
+        storage_adapter=LocalStorageAdapter(tmp_path / "objects"),
     )
     worker = IngestionWorker(
         repository_factory=worker_repo_factory,

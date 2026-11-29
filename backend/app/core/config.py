@@ -4,7 +4,9 @@ Supports environment-based configuration, secure defaults, and database URL pars
 without exposing secrets in exceptions or logs.
 """
 import os
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Optional
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, field_validator
@@ -13,7 +15,8 @@ from pydantic import BaseModel, Field, field_validator
 # backend/app/core/config.py -> parent(core) -> parent(app) -> parent(backend)
 _BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 _ENV_FILE = _BACKEND_DIR / ".env"
-if _ENV_FILE.is_file():
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+if _ENV_FILE.is_file() and os.getenv("APP_ENV", "development").lower() == "development":
     load_dotenv(dotenv_path=_ENV_FILE)
 
 
@@ -24,6 +27,7 @@ class Settings(BaseModel):
     """
     app_name: str = "Citenza Document Intelligence Platform"
     environment: str = Field(default_factory=lambda: os.getenv("APP_ENV", "development"))
+    deployment_profile: str = Field(default_factory=lambda: os.getenv("DEPLOYMENT_PROFILE", "local"))
     database_url: Optional[str] = Field(
         default_factory=lambda: os.getenv("DATABASE_URL"),
         validate_default=True,
@@ -39,7 +43,7 @@ class Settings(BaseModel):
     frontend_origin: str = Field(
         default_factory=lambda: os.getenv(
             "FRONTEND_ORIGIN",
-            "http://localhost:5173,http://127.0.0.1:5173,https://sebi-circular-rag-assistant.vercel.app",
+            "http://localhost:5173,http://127.0.0.1:5173",
         )
     )
     processed_dir: str = Field(default_factory=lambda: os.getenv("PROCESSED_DIR", "data/processed"))
@@ -56,6 +60,9 @@ class Settings(BaseModel):
     s3_secret_access_key: Optional[str] = Field(default_factory=lambda: os.getenv("S3_SECRET_ACCESS_KEY"), repr=False)
     s3_region_name: str = Field(default_factory=lambda: os.getenv("S3_REGION_NAME", "auto"))
     admin_api_key: Optional[str] = Field(default_factory=lambda: os.getenv("ADMIN_API_KEY"))
+    release_maintenance_token: Optional[str] = Field(
+        default_factory=lambda: os.getenv("RELEASE_MAINTENANCE_TOKEN"), repr=False, exclude=True,
+    )
     # Database connection pool settings (for hosted PostgreSQL)
     db_pool_size: int = Field(default_factory=lambda: int(os.getenv("DB_POOL_SIZE", "5")))
     db_max_overflow: int = Field(default_factory=lambda: int(os.getenv("DB_MAX_OVERFLOW", "10")))
@@ -65,10 +72,13 @@ class Settings(BaseModel):
     synthesis_provider: str = Field(default_factory=lambda: os.getenv("SYNTHESIS_PROVIDER", "mock"))
     synthesis_timeout_seconds: float = Field(default_factory=lambda: float(os.getenv("SYNTHESIS_TIMEOUT_SECONDS", "5.0")))
     max_synthesis_evidence_chunks: int = Field(default_factory=lambda: int(os.getenv("MAX_SYNTHESIS_EVIDENCE_CHUNKS", "5")))
+    max_synthesis_evidence_bytes: int = Field(
+        default_factory=lambda: int(os.getenv("MAX_SYNTHESIS_EVIDENCE_BYTES", "12000")), ge=1, validate_default=True,
+    )
     gemini_api_key: Optional[str] = Field(default_factory=lambda: os.getenv("GEMINI_API_KEY"), repr=False)
     gemini_model: str = Field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-2.0-flash"))
     groq_api_key: Optional[str] = Field(default_factory=lambda: os.getenv("GROQ_API_KEY"), repr=False)
-    groq_model: str = Field(default_factory=lambda: os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"))
+    groq_model: str = Field(default_factory=lambda: os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL))
     # Phase 10.1.20: Public Rate Limiting Configuration
     rate_limit_query_per_minute: int = Field(default_factory=lambda: int(os.getenv("RATE_LIMIT_QUERY_PER_MINUTE", "20")))
     rate_limit_query_burst: int = Field(default_factory=lambda: int(os.getenv("RATE_LIMIT_QUERY_BURST", "10")))
@@ -136,21 +146,11 @@ class Settings(BaseModel):
     def allowed_cors_origins(self) -> list[str]:
         """
         Parses allowed frontend origins safely.
-        In development: defaults to localhost:5173 and Vercel production.
+        Development defaults are loopback only.
         In production: rejects wildcard origins ('*') when allow_credentials is True.
         """
         raw = self.frontend_origin.strip()
         origins = [o.strip() for o in raw.split(",") if o.strip()] if raw else []
-
-        # Ensure standard local and production frontend origins are always permitted
-        default_origins = [
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-            "https://sebi-circular-rag-assistant.vercel.app",
-        ]
-        for origin in default_origins:
-            if origin not in origins:
-                origins.append(origin)
 
         if self.is_production:
             if "*" in origins:
@@ -276,6 +276,57 @@ class Settings(BaseModel):
                         )
 
         return self
+
+    def require_durable_storage(self) -> None:
+        if self.storage_provider not in {"s3", "b2"}:
+            raise ValueError("Hosted private-document service requires STORAGE_PROVIDER=b2 or s3.")
+        for name in ("s3_endpoint_url", "s3_bucket_name", "s3_region_name",
+                     "s3_access_key_id", "s3_secret_access_key"):
+            if not (getattr(self, name) or "").strip():
+                raise ValueError(f"{name.upper()} is required for durable storage.")
+        if self.s3_region_name == "auto" or urlsplit(self.s3_endpoint_url).scheme != "https":
+            raise ValueError("Durable storage requires an HTTPS endpoint and explicit region.")
+
+    def require_postgres_login(self, value: Optional[str], role: str, variable: str) -> None:
+        from sqlalchemy.engine import make_url
+        try:
+            url = make_url(value or "")
+        except Exception:
+            raise ValueError(f"{variable} must be a PostgreSQL connection for {role}.") from None
+        if url.drivername != "postgresql+psycopg" or url.username != role or not url.host or not url.database:
+            raise ValueError(f"{variable} must be a PostgreSQL connection for {role}.")
+        if url.host.endswith(".neon.tech") and url.query.get("sslmode") not in {"require", "verify-ca", "verify-full"}:
+            raise ValueError(f"{variable} must enable TLS on Neon.")
+
+    def validate_api_runtime(self) -> None:
+        token = self.release_maintenance_token
+        if token is not None and not re.fullmatch(r"[A-Za-z0-9_-]{32,}", token):
+            raise ValueError("RELEASE_MAINTENANCE_TOKEN must contain at least 32 URL-safe characters.")
+        if self.is_production:
+            self.require_durable_storage()
+            _ = self.get_auth_secret_key
+        if self.deployment_profile == "render-free":
+            if not self.is_production or not self.is_lexical_only:
+                raise ValueError("render-free requires APP_ENV=production and RETRIEVAL_MODE=lexical_only.")
+            self.require_postgres_login(self.database_url, "sebi_api", "DATABASE_URL")
+            if self.worker_database_url or self.direct_database_url:
+                raise ValueError("Render API accepts only the API database credential.")
+            origins = self.allowed_cors_origins
+            if not origins:
+                raise ValueError("FRONTEND_ORIGIN is required for render-free.")
+            for origin in origins:
+                url = urlsplit(origin)
+                if url.scheme != "https" or not url.hostname or url.path or url.query or url.fragment or url.username:
+                    raise ValueError("FRONTEND_ORIGIN must contain explicit HTTPS origins.")
+            if self.synthesis_provider != "groq" or not (self.groq_api_key or "").strip():
+                raise ValueError("render-free requires SYNTHESIS_PROVIDER=groq and GROQ_API_KEY.")
+
+    def validate_worker_runtime(self) -> None:
+        if self.deployment_profile == "scheduled-worker":
+            self.require_durable_storage()
+            self.require_postgres_login(self.worker_database_url, "sebi_worker", "WORKER_DATABASE_URL")
+            if self.database_url or self.direct_database_url:
+                raise ValueError("Scheduled worker accepts only the worker database credential.")
 
     @field_validator("database_url", "worker_database_url", "direct_database_url")
     @classmethod

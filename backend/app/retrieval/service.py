@@ -8,7 +8,7 @@ import re
 from collections import OrderedDict
 from pathlib import Path
 import threading
-from typing import List, Dict, Tuple, Optional, Any, TYPE_CHECKING
+from typing import List, Dict, Tuple, Optional, Any, Set, TYPE_CHECKING
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +16,7 @@ from app.schemas.document import ChunkRecord, DocumentRecord, resolve_collection
 from app.schemas.retrieval import RetrievalResponse, RetrievalFilter
 from app.retrieval.bm25 import BM25Index
 from app.retrieval.rrf import reciprocal_rank_fusion
+from app.retrieval.tokenizer import tokenize_text
 from app.core.config import get_settings
 from app.storage import BaseStorageAdapter, LocalStorageAdapter, get_storage_adapter
 from app.retrieval.snapshot_store import DurableSnapshotStore
@@ -57,6 +58,8 @@ class SnapshotGeneration:
     ) -> RetrievalResponse:
         search_q = preprocess_fn(query) if preprocess_fn else query
         search_q = search_q if (search_q and search_q.strip()) else query
+        if '"' in query:
+            return self.bm25_index.search(query=search_q, top_k=top_k, filters=filters, raw_query=query)
         return self.bm25_index.search(query=search_q, top_k=top_k, filters=filters)
 
     def search_dense(
@@ -135,8 +138,7 @@ class RetrievalService:
                         database_url=settings.database_url
                     )
                 except Exception as ex:
-                    logger.warning(f"Could not initialize PostgresStorageRepositoryFactory in RetrievalService: {ex}")
-                    self.repository_factory = None
+                    raise RuntimeError("Private retrieval authorization unavailable") from ex
             else:
                 self.repository_factory = None
         else:
@@ -153,6 +155,9 @@ class RetrievalService:
 
         # Per-collection isolated retrieval state LRU cache
         self._collection_states: OrderedDict[str, CollectionRetrievalState] = OrderedDict()
+
+        # Per-collection durable excluded/deleted document IDs
+        self._excluded_docs: Dict[str, Set[str]] = {}
 
         # Eagerly initialize default collection state in cache
         self._get_or_create_collection_state("general_synthetic")
@@ -225,6 +230,129 @@ class RetrievalService:
                 chunks=state.chunks,
                 documents=state.documents,
             )
+
+    # -------------------------------------------------------------------------
+    # Durable Exclusion & Collection Cache Invalidation (Master Prompt 39)
+    # -------------------------------------------------------------------------
+
+    def load_excluded_documents(self, collection_id: str) -> Set[str]:
+        """
+        Loads durable tombstone/exclusion list for collection_id from local disk
+        and remote storage adapter if available.
+        """
+        cid = self._validate_collection_id(collection_id)
+        with self._state_lock:
+            if cid in self._excluded_docs:
+                return set(self._excluded_docs[cid])
+
+            excluded: Set[str] = set()
+
+            # 1. Local index exclusion file
+            local_ex_file = self.indexes_dir / cid / ".deleted_documents.json"
+            if local_ex_file.exists():
+                try:
+                    with open(local_ex_file, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    if isinstance(data, list):
+                        excluded.update(str(d) for d in data)
+                except Exception as e:
+                    logger.warning(f"Error reading local exclusion file for collection '{cid}': {e}")
+
+            # 2. Remote storage adapter exclusion file
+            if self.storage_adapter is not None:
+                remote_uri = f"indexes/{cid}/.deleted_documents.json"
+                try:
+                    if self.storage_adapter.exists(remote_uri):
+                        remote_bytes = self.storage_adapter.get_bytes(remote_uri)
+                        data = json.loads(remote_bytes.decode("utf-8"))
+                        if isinstance(data, list):
+                            excluded.update(str(d) for d in data)
+                except Exception as e:
+                    logger.debug(f"Remote exclusion check for collection '{cid}' skipped: {e}")
+
+            self._excluded_docs[cid] = excluded
+            return set(excluded)
+
+    def get_excluded_documents(self, collection_id: str) -> Set[str]:
+        """Returns the set of excluded document IDs for collection_id."""
+        cid = self._validate_collection_id(collection_id)
+        with self._state_lock:
+            if cid not in self._excluded_docs:
+                return self.load_excluded_documents(cid)
+            return set(self._excluded_docs[cid])
+
+    def exclude_document(self, collection_id: str, document_id: str) -> None:
+        """
+        Immediately and durably excludes document_id from future retrieval for collection_id.
+        1. Updates in-memory exclusion set under lock.
+        2. Persists tombstone to disk and durable storage adapter.
+        3. Immediately purges document and its chunks from cached in-memory state.
+        """
+        cid = self._validate_collection_id(collection_id)
+        clean_doc_id = str(document_id).strip()
+        if not clean_doc_id:
+            return
+
+        with self._state_lock:
+            if cid not in self._excluded_docs:
+                self.load_excluded_documents(cid)
+            self._excluded_docs[cid].add(clean_doc_id)
+
+            # Persist locally
+            col_dir = self.indexes_dir / cid
+            col_dir.mkdir(parents=True, exist_ok=True)
+            local_ex_file = col_dir / ".deleted_documents.json"
+            try:
+                with open(local_ex_file, "w", encoding="utf-8") as f:
+                    json.dump(sorted(list(self._excluded_docs[cid])), f, indent=2)
+            except Exception as e:
+                logger.warning(f"Failed to write local exclusion file for '{cid}': {e}")
+
+            # Persist to storage adapter if configured
+            if self.storage_adapter is not None:
+                remote_uri = f"indexes/{cid}/.deleted_documents.json"
+                try:
+                    payload = json.dumps(sorted(list(self._excluded_docs[cid])), indent=2).encode("utf-8")
+                    self.storage_adapter.put_bytes(remote_uri, payload, content_type="application/json")
+                except Exception as e:
+                    logger.warning(f"Failed to write remote exclusion file for '{cid}': {e}")
+
+            # Purge from active in-memory state if loaded
+            if cid in self._collection_states:
+                state = self._collection_states[cid]
+                state.documents = {k: v for k, v in state.documents.items() if k != clean_doc_id}
+                state.chunks = [c for c in state.chunks if c.document_id != clean_doc_id]
+                state.bm25_index.build_from_chunks(state.chunks, state.documents)
+                self._sync_state_generation(state)
+                logger.info(f"Purged document '{clean_doc_id}' from in-memory retrieval state for collection '{cid}'.")
+
+    def clear_collection_exclusions(self, collection_id: str) -> None:
+        """Clears exclusion tracking for collection_id."""
+        cid = self._validate_collection_id(collection_id)
+        with self._state_lock:
+            self._excluded_docs[cid] = set()
+            local_ex_file = self.indexes_dir / cid / ".deleted_documents.json"
+            if local_ex_file.exists():
+                try:
+                    local_ex_file.unlink()
+                except Exception:
+                    pass
+            if self.storage_adapter is not None:
+                try:
+                    self.storage_adapter.delete_file(f"indexes/{cid}/.deleted_documents.json")
+                except Exception:
+                    pass
+
+    def invalidate_collection(self, collection_id: str) -> None:
+        """
+        Invalidates and evicts in-memory cached state and exclusions for collection_id,
+        ensuring subsequent queries must re-hydrate or fail closed if deleted.
+        """
+        cid = self._validate_collection_id(collection_id)
+        with self._state_lock:
+            self._collection_states.pop(cid, None)
+            self._excluded_docs.pop(cid, None)
+            logger.info(f"Invalidated in-memory retrieval cache for collection '{cid}'.")
 
     # --- Backward compatibility properties mapping to default collection state ---
     @property
@@ -963,7 +1091,7 @@ class RetrievalService:
         """
         if not query:
             return ""
-        tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9]+", query)]
+        tokens = tokenize_text(query)
         if not tokens:
             return query
 
@@ -992,6 +1120,31 @@ class RetrievalService:
 
         return " ".join(expanded_tokens)
 
+    def _prepare_filters_with_exclusions(
+        self,
+        collection_id: str,
+        filters: Optional[RetrievalFilter],
+    ) -> Optional[RetrievalFilter]:
+        """Injects collection-level durable excluded document IDs into the query filters."""
+        excluded_ids = list(self.get_excluded_documents(collection_id))
+        from app.persistence.postgres import PostgresStorageRepositoryFactory
+        if isinstance(self.repository_factory, PostgresStorageRepositoryFactory):
+            from sqlalchemy import text
+            with self.repository_factory.session_factory() as db:
+                revoked = db.execute(text(
+                    "SELECT document_id FROM app.private_erasure WHERE collection_id=:cid"
+                ), {"cid": collection_id}).scalars().all()
+            if "" in revoked:
+                raise PermissionError("Collection access revoked")
+            excluded_ids.extend(revoked)
+        if not excluded_ids:
+            return filters
+        if filters is None:
+            return RetrievalFilter(excluded_document_ids=excluded_ids)
+        existing = list(filters.excluded_document_ids or [])
+        combined = list(set(existing + excluded_ids))
+        return filters.model_copy(update={"excluded_document_ids": combined})
+
     def search(
         self,
         query: str,
@@ -1003,11 +1156,12 @@ class RetrievalService:
         Execute lexical BM25 search over the specified collection's isolated index.
         """
         cid = self._validate_collection_id(collection_id)
+        effective_filters = self._prepare_filters_with_exclusions(cid, filters)
         gen = self.get_active_generation(collection_id=cid)
         return gen.search_bm25(
             query=query,
             top_k=top_k,
-            filters=filters,
+            filters=effective_filters,
             preprocess_fn=self.preprocess_query,
         )
 
@@ -1024,8 +1178,9 @@ class RetrievalService:
         if self.is_lexical_only:
             raise RuntimeError("Dense search is disabled in lexical_only retrieval mode.")
         cid = self._validate_collection_id(collection_id)
+        effective_filters = self._prepare_filters_with_exclusions(cid, filters)
         gen = self.get_active_generation(collection_id=cid)
-        return gen.search_dense(query=query, top_k=top_k, filters=filters)
+        return gen.search_dense(query=query, top_k=top_k, filters=effective_filters)
 
     def search_hybrid(
         self,
@@ -1047,6 +1202,7 @@ class RetrievalService:
 
         cid = self._validate_collection_id(collection_id)
         self.reload_if_stale(collection_id=cid)
+        effective_filters = self._prepare_filters_with_exclusions(cid, filters)
 
         # Pin the generation snapshot reference for the duration of this query
         generation = self.get_active_generation(collection_id=cid)
@@ -1056,7 +1212,7 @@ class RetrievalService:
             return generation.search_bm25(
                 query=query,
                 top_k=top_k,
-                filters=filters,
+                filters=effective_filters,
                 preprocess_fn=self.preprocess_query,
             )
 
@@ -1064,13 +1220,13 @@ class RetrievalService:
         bm25_resp = generation.search_bm25(
             query=query,
             top_k=candidate_k,
-            filters=filters,
+            filters=effective_filters,
             preprocess_fn=self.preprocess_query,
         )
         dense_resp = generation.search_dense(
             query=query,
             top_k=candidate_k,
-            filters=filters,
+            filters=effective_filters,
         )
 
         if not dense_resp.results and not self.is_lexical_only:

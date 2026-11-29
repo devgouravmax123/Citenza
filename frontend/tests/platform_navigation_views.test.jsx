@@ -59,8 +59,8 @@ test('1. Header: renders navigation tabs for Dashboard, AI Research, Collections
 
   assert.match(html, /Dashboard/);
   assert.match(html, /AI Research/);
-  assert.match(html, /Collections &amp; Ingestion/);
-  assert.match(html, /Query History/);
+  assert.match(html, /Collections &amp; Documents/);
+  assert.match(html, /Research History/);
   assert.match(html, /Workspace Settings/);
   assert.match(html, /aria-current="page"/);
 });
@@ -77,14 +77,9 @@ test('2. DashboardView: renders platform banner, quick actions, and collection s
     })
   );
 
-  assert.match(html, /Citenza Platform/);
-  assert.match(html, /Turn your documents into reliable answers\./);
-  assert.match(html, /Your documents\. Verified answers\./);
-  assert.match(html, /Quick Actions/);
-  assert.match(html, /Ask Questions/);
-  assert.match(html, /Create Collection/);
-  assert.match(html, /Upload PDF Documents/);
-  assert.match(html, /Workspace &amp; Team/);
+  assert.match(html, /Your workspace/);
+  assert.match(html, /New research/);
+  assert.match(html, /Manage documents/);
   assert.match(html, /General Technical Knowledge/);
   assert.match(html, /AI &amp; Systems Research Papers/);
 });
@@ -99,16 +94,15 @@ test('3. CollectionsView: renders domain templates, upload notices, and asynchro
     })
   );
 
-  assert.match(html, /Document Collections &amp; Ingestion Pipeline/);
+  assert.match(html, /Collections &amp; documents/);
   // Domain templates
   assert.match(html, /Research/);
   assert.match(html, /Financial/);
   assert.match(html, /Legal/);
   assert.match(html, /Tech Docs/);
   // Ingestion guidance
-  assert.match(html, /Asynchronous Ingestion Pipeline Notice/);
-  assert.match(html, /Snapshot Readiness Rule/);
-  assert.match(html, /Backblaze B2 \/ S3/);
+  assert.match(html, /Publishing schedule/);
+  assert.match(html, /Search becomes available when the worker publishes the index/);
 });
 
 // ----------------------------------------------------------------------------
@@ -121,8 +115,8 @@ test('4. QueryHistoryView: renders ledger header and persistent research notice'
     })
   );
 
-  assert.match(html, /Persistent Query History &amp; Citations/);
-  assert.match(html, /Audit &amp; Research History Ledger/);
+  assert.match(html, /Research history/);
+  assert.match(html, /Reopen a saved answer/);
   assert.match(html, /Sign In Required for Persistent Query History/);
 });
 
@@ -154,9 +148,8 @@ test('6. DashboardView: authentic workspace state and no fictional default works
     })
   );
 
-  // In unauthenticated context, must display Demo Mode and Public Access, NOT fictional "Default Workspace"
-  assert.match(html, /Demo Mode/, 'Displays Demo Mode when unauthenticated');
-  assert.match(html, /Public Access/, 'Displays Public Access');
+  assert.match(html, /Your workspace/);
+  assert.match(html, /Public access/);
   assert.doesNotMatch(html, /Default Workspace/, 'Never displays fake Default Workspace placeholder');
 });
 

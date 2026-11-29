@@ -28,7 +28,7 @@ from app.main import app
 from app.models.auth import UserModel, WorkspaceModel, WorkspaceMembershipModel
 from app.models.collection import CollectionModel
 from app.models.query_history import QueryHistoryModel
-from app.api.deps import get_db_session
+from app.api.deps import get_db_session, get_db_session_optional
 from app.schemas.manifest import CollectionManifest, GroundingPolicyDeclaration, GroundingPolicyType, CollectionStatus
 from app.ingestion.collection_registry import CollectionRegistry
 from app.core.config import get_settings
@@ -66,7 +66,7 @@ def db_session(db_engine):
 
 
 @pytest.fixture
-def client(db_session):
+def client(db_session, monkeypatch, published_query_fixtures):
     """Provides a TestClient with overridden database session."""
     def _override_get_db_session():
         try:
@@ -74,10 +74,10 @@ def client(db_session):
         finally:
             pass
 
-    app.dependency_overrides[get_db_session] = _override_get_db_session
+    monkeypatch.setitem(app.dependency_overrides, get_db_session, _override_get_db_session)
+    monkeypatch.setitem(app.dependency_overrides, get_db_session_optional, _override_get_db_session)
     with TestClient(app) as test_client:
         yield test_client
-    app.dependency_overrides.clear()
 
 
 def create_user_and_token(client: TestClient, email: str) -> dict:
@@ -139,7 +139,7 @@ def test_1_authenticated_query_persists_history_record(client: TestClient, db_se
 
     resp = client.post(
         "/api/v1/query",
-        json={"query": query_text, "collection_id": "sebi_cscrf"},
+        json={"query": query_text, "collection_id": "general_synthetic"},
         headers=user["headers"],
     )
     assert resp.status_code == 200
@@ -153,7 +153,7 @@ def test_1_authenticated_query_persists_history_record(client: TestClient, db_se
     )
     assert hist_record is not None
     assert hist_record.query_text == query_text
-    assert hist_record.collection_id == "sebi_cscrf"
+    assert hist_record.collection_id == "general_synthetic"
     assert hist_record.disposition == query_data["disposition"]
     assert hist_record.technical_validation_passed == query_data["technical_validation_passed"]
     assert hist_record.verified_excerpts_count == len(query_data["verified_excerpts"])
@@ -165,7 +165,7 @@ def test_2_anonymous_query_does_not_persist_history(client: TestClient, db_sessi
 
     resp = client.post(
         "/api/v1/query",
-        json={"query": "What are the baseline password complexity requirements?", "collection_id": "sebi_cscrf"},
+        json={"query": "What are the baseline password complexity requirements?", "collection_id": "general_synthetic"},
     )
     assert resp.status_code == 200
 
@@ -203,14 +203,14 @@ def test_4_user_can_list_only_their_own_history(client: TestClient, db_session):
     # User A runs a query
     client.post(
         "/api/v1/query",
-        json={"query": "User A Question 1", "collection_id": "sebi_cscrf"},
+        json={"query": "User A Question 1", "collection_id": "general_synthetic"},
         headers=user_a["headers"],
     )
 
     # User B runs a query
     client.post(
         "/api/v1/query",
-        json={"query": "User B Question 1", "collection_id": "sebi_cscrf"},
+        json={"query": "User B Question 1", "collection_id": "general_synthetic"},
         headers=user_b["headers"],
     )
 
@@ -239,7 +239,7 @@ def test_5_user_cannot_fetch_another_users_record_by_id(client: TestClient, db_s
     # User A creates a history record
     resp = client.post(
         "/api/v1/query",
-        json={"query": "User A Private Query", "collection_id": "sebi_cscrf"},
+        json={"query": "User A Private Query", "collection_id": "general_synthetic"},
         headers=user_a["headers"],
     )
     assert resp.status_code == 200

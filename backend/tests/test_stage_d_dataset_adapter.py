@@ -57,6 +57,15 @@ def test_actual_dataset_counts_and_collections(adapter):
     assert len(all_qids) == len(set(all_qids))
 
 
+def test_cisa_applicability_retains_future_iterations_qualifier(adapter):
+    record = next(row for row in adapter.load_cisa() if row.query_id == "cisa_q10_non_federal_applicability")
+    assert record.expected_pages == [3]
+    assert "future iterations of these playbooks may be useful" in record.key_facts_to_preserve
+    assert record.cisa_payload.key_facts_to_preserve == record.key_facts_to_preserve
+    assert "no recommendation that those organizations use the current playbooks" in record.rationale
+    assert "'This playbook may be useful" in record.provenance.raw_record["rationale"]
+
+
 def test_query_text_field_normalization(adapter):
     """Verifies that query text is correctly extracted regardless of whether key is 'query_text' or 'question'."""
     if adapter.sebi_dataset_path.exists():
@@ -95,11 +104,11 @@ def test_outcome_normalization_and_label_preservation(adapter):
             assert raw_label in ("unanswerable", "abstention")
 
 
-def test_sebi_domain_specific_assertions_preserved(adapter):
+def test_sebi_domain_specific_assertions_preserved():
     """Verifies that SEBI regulatory fields, provision refs, and chunk labels are 100% preserved if present."""
-    if not adapter.sebi_dataset_path.exists():
-        pytest.skip("SEBI legacy gold dataset deleted per Phase 2")
-    sebi_records = adapter.load_sebi()
+    from evaluation.sebi_pin import verify_pin
+
+    _, sebi_records, _, _ = verify_pin()
     assert len(sebi_records) == 32
 
     for r in sebi_records:

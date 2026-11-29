@@ -229,10 +229,21 @@ def cmd_ingest_manifest(args: argparse.Namespace) -> int:
     from app.ingestion.manifest_runner import ManifestIngestionRunner, ManifestValidationError, ManifestSecurityError
     settings = get_settings(force_reload=True)
     manifest_path = Path(args.manifest)
+    ingestion_service = None
+    if args.structured_text:
+        from app.ingestion.chunker import TextChunker
+        from app.ingestion.extractor import PDFExtractor
+        from app.ingestion.service import IngestionService
+        ingestion_service = IngestionService(
+            processed_dir=settings.processed_dir,
+            extractor=PDFExtractor(preserve_layout=True),
+            chunker=TextChunker(structure_aware=True),
+        )
 
     runner = ManifestIngestionRunner(
         processed_dir=settings.processed_dir,
         indexes_dir=settings.indexes_dir,
+        ingestion_service=ingestion_service,
     )
 
     print(f"Executing manifest-driven ingestion for '{manifest_path}' (publish_index={not args.no_publish})...")
@@ -422,6 +433,7 @@ def main() -> int:
     p_mani.add_argument("--manifest", required=True, help="Path to collection manifest JSON file.")
     p_mani.add_argument("--no-publish", action="store_true", help="Skip index snapshot publication after ingestion.")
     p_mani.add_argument("--dry-run-publish", action="store_true", help="Execute dry-run index publication.")
+    p_mani.add_argument("--structured-text", action="store_true", help="Use layout-aware extraction and versioned page chunks for new documents.")
     p_mani.set_defaults(func=cmd_ingest_manifest)
 
     # inspect-index

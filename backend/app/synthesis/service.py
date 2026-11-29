@@ -8,6 +8,7 @@ Coordinates:
 4. Failing safely on provider errors without exposing raw internal errors or leaking credentials.
 """
 import logging
+import re
 from typing import Optional, List, Dict, Any
 
 from app.core.config import get_settings
@@ -16,6 +17,7 @@ from app.schemas.synthesis import (
     SynthesisOutput,
     SynthesisStatus,
     SynthesisEvidenceItem,
+    UnresolvedSubquestion,
 )
 from app.schemas.safety_gate import ValidatedExcerptItem, AnswerDisposition
 from app.synthesis.provider import (
@@ -26,8 +28,49 @@ from app.synthesis.provider import (
 )
 from app.synthesis.mock_provider import MockSynthesisProvider
 from app.synthesis.verifier import sanitize_and_validate_synthesis_output
+from app.synthesis.sufficiency import evidence_sentences, question_needs, source_metadata
+from app.grounding.relevance import extract_substantive_query_tokens, check_token_match
 
 logger = logging.getLogger(__name__)
+
+_COMPARISON = re.compile(r"\b(?:compar\w+|differences?|versus|respectively|each\s+(?:document|source))\b", re.I)
+
+
+def _evidence_order(excerpts, query, policy):
+    if policy != "general_static" or not _COMPARISON.search(query):
+        return excerpts
+    first_by_document = {}
+    remaining = []
+    for excerpt in excerpts:
+        if excerpt.document_id in first_by_document:
+            remaining.append(excerpt)
+        else:
+            first_by_document[excerpt.document_id] = excerpt
+    return [*first_by_document.values(), *remaining]
+
+
+def _fit_evidence(item, remaining_bytes, preferred, query_terms):
+    if len(item.model_dump_json().encode("utf-8")) <= remaining_bytes:
+        return item
+    spans = preferred or list(evidence_sentences(item.text))
+    for span in sorted(spans, key=lambda s: -sum(check_token_match(t, s.casefold()) for t in query_terms)):
+        if not preferred and not any(check_token_match(t, span.casefold()) for t in query_terms):
+            break
+        start = item.text.index(span)
+        suffix = item.text[start + len(span):]
+        qualifier = next(evidence_sentences(suffix), "")
+        if re.match(r"^(?:unless|except|only if|provided|however|this (?:limit|rule|exception)|subject to)\b", qualifier, re.I):
+            span = item.text[start:start + len(span) + suffix.index(qualifier) + len(qualifier)]
+        shortened = item.model_copy(update={"text": span})
+        if len(shortened.model_dump_json().encode("utf-8")) <= remaining_bytes:
+            return shortened
+    return None
+
+
+def _missing_requirements(needs, evidence):
+    return [part for part in needs if part.constrained and not any(
+        part.spans(item.text, source_metadata(item)) for item in evidence
+    )]
 
 
 def _create_default_provider() -> SynthesisProvider:
@@ -137,12 +180,17 @@ class SynthesisService:
         settings = get_settings()
         max_chunks = settings.max_synthesis_evidence_chunks
 
-        # 3. Construct bounded SynthesisInput from verified excerpts
-        evidence_items: List[SynthesisEvidenceItem] = []
-        for exc in verified_excerpts[:max_chunks]:
+        # Assemble only authorized evidence. Keep the rendered and verified excerpts identical after clipping.
+        candidates: List[SynthesisEvidenceItem] = []
+        seen = set()
+        for exc in _evidence_order(verified_excerpts, query, norm_policy):
             exc_coll_id = getattr(exc, "collection_id", None) or collection_id or ""
-            evidence_items.append(
-                SynthesisEvidenceItem(
+            if collection_id and exc_coll_id != collection_id:
+                continue
+            identity = (exc.document_id, exc.excerpt_text)
+            if identity in seen:
+                continue
+            item = SynthesisEvidenceItem(
                     chunk_id=exc.source_chunk_id,
                     document_id=exc.document_id,
                     text=exc.excerpt_text,
@@ -156,7 +204,40 @@ class SynthesisService:
                     mapped_provisions=[],
                     applicable_edge_ids=exc.applicable_edge_ids,
                     collection_id=exc_coll_id,
+            )
+            candidates.append(item)
+            seen.add(identity)
+
+        needs = question_needs(query) if norm_policy == "general_static" else ()
+        query_terms = extract_substantive_query_tokens(query)
+        preferred = {item.chunk_id: [span for part in needs if part.constrained
+                     for span in part.spans(item.text, source_metadata(item))] for item in candidates}
+        if needs and all(part.constrained for part in needs):
+            # Once a question asks only for explicit requirements, unrelated matches do not enter the prompt.
+            candidates = [item for item in candidates if preferred[item.chunk_id]]
+            if not candidates:
+                return SynthesisOutput(
+                    status=SynthesisStatus.ABSTAINED,
+                    answer="Controlled Abstention: The verified excerpts do not establish the requested detail.",
+                    failure_reason="Missing explicit support for the requested detail.",
                 )
+
+        evidence_items: List[SynthesisEvidenceItem] = []
+        remaining_bytes = settings.max_synthesis_evidence_bytes
+        for item in candidates:
+            if len(evidence_items) >= max_chunks:
+                break
+            fitted = (_fit_evidence(item, remaining_bytes, preferred[item.chunk_id], query_terms)
+                      if norm_policy == "general_static" else item)
+            if fitted is not None and (size := len(fitted.model_dump_json().encode("utf-8"))) <= remaining_bytes:
+                evidence_items.append(fitted)
+                remaining_bytes -= size
+
+        if not evidence_items:
+            return SynthesisOutput(
+                status=SynthesisStatus.ABSTAINED,
+                answer="Controlled Abstention: No authorized evidence fit the synthesis context.",
+                claims=[], unresolved_subquestions=[], failure_reason="No eligible evidence within the context limit.",
             )
 
         provider_name = self._provider.__class__.__name__
@@ -237,7 +318,32 @@ class SynthesisService:
         validated_output = sanitize_and_validate_synthesis_output(
             output=raw_output,
             input_payload=payload,
+            allow_partial=len(needs) > 1 and any(part.constrained for part in needs),
         )
+        if validated_output.claims and needs:
+            cited_ids = {chunk for claim in validated_output.claims for chunk in claim.supporting_chunk_ids}
+            cited_items = [item for item in evidence_items if item.chunk_id in cited_ids]
+            missing = _missing_requirements(needs, cited_items)
+            distinct_sources_missing = bool(re.search(r"\b(?:both|two|each)\s+(?:documents|reports|sources|guides)\b", query, re.I)
+                                            and _COMPARISON.search(query)
+                                            and len({item.document_id for item in cited_items}) < 2)
+            if missing and len(missing) == len(needs):
+                return SynthesisOutput(
+                    status=SynthesisStatus.ABSTAINED,
+                    answer="Controlled Abstention: The cited passages do not establish the requested detail.",
+                    failure_reason="The answer cited evidence without the required detail.",
+                )
+            if missing or distinct_sources_missing:
+                unresolved = [UnresolvedSubquestion(subquestion=part.question, reason="No cited passage established this part.")
+                              for part in missing]
+                if distinct_sources_missing and not unresolved:
+                    unresolved.append(UnresolvedSubquestion(
+                        subquestion=query, reason="The comparison lacks a second cited document."
+                    ))
+                validated_output = validated_output.model_copy(update={
+                    "status": SynthesisStatus.PARTIALLY_ANSWERED,
+                    "unresolved_subquestions": unresolved,
+                })
 
         if validated_output.status == SynthesisStatus.UNSUPPORTED_CLAIMS_REJECTED:
             logger.warning(

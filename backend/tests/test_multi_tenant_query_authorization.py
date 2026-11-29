@@ -33,7 +33,7 @@ from sqlalchemy.orm import sessionmaker
 from app.main import app
 from app.models.auth import UserModel, WorkspaceModel, WorkspaceMembershipModel
 from app.models.collection import CollectionModel
-from app.api.deps import get_db_session
+from app.api.deps import get_db_session, get_db_session_optional
 from app.schemas.manifest import CollectionManifest, GroundingPolicyDeclaration, GroundingPolicyType, CollectionStatus
 from app.ingestion.collection_registry import CollectionRegistry
 from app.retrieval.service import RetrievalService
@@ -81,6 +81,7 @@ def client(db_session):
             pass
 
     app.dependency_overrides[get_db_session] = _override_get_db_session
+    app.dependency_overrides[get_db_session_optional] = _override_get_db_session
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -139,10 +140,10 @@ def create_workspace_and_collection(client: TestClient, owner_headers: dict, ws_
 # -------------------------------------------------------------------------
 
 def test_1_anonymous_user_can_query_public_collection(client: TestClient):
-    """Anonymous user can query public/demo collection (sebi_cscrf)."""
+    """Anonymous user can query public/demo collection (general_synthetic)."""
     resp = client.post(
         "/api/v1/query",
-        json={"query": "What are the baseline password complexity requirements?", "collection_id": "sebi_cscrf"},
+        json={"query": "What are the baseline password complexity requirements?", "collection_id": "general_synthetic"},
     )
     assert resp.status_code == 200
     data = resp.json()
@@ -155,11 +156,30 @@ def test_2_authenticated_user_can_query_public_collection(client: TestClient):
     user = create_user_and_token(client, f"user_pub_{uuid.uuid4().hex[:6]}@example.com")
     resp = client.post(
         "/api/v1/query",
-        json={"query": "What are the baseline password complexity requirements?", "collection_id": "sebi_cscrf"},
+        json={"query": "What are the baseline password complexity requirements?", "collection_id": "general_synthetic"},
         headers=user["headers"],
     )
     assert resp.status_code == 200
     assert resp.json()["disposition"] in ("VERIFIED_HISTORICAL_EXCERPTS", "QUALIFIED_HISTORICAL_EXCERPTS", "CONTROLLED_ABSTENTION")
+
+
+def test_graph_collection_without_manifest_fails_closed(client: TestClient, monkeypatch, tmp_path):
+    from app.api.v1.query import get_collection_registry, get_retrieval_service
+
+    retrieval = MagicMock(spec=RetrievalService)
+    retrieval.has_collection_data.return_value = True
+    registry = CollectionRegistry(manifests_dir=tmp_path, indexes_dir=tmp_path)
+    monkeypatch.setitem(app.dependency_overrides, get_collection_registry, lambda: registry)
+    # Bypass grounding dependency setup to verify the authorization and policy boundary.
+    from app.api.v1.query import get_safety_gate
+    monkeypatch.setitem(app.dependency_overrides, get_retrieval_service, lambda: retrieval)
+    monkeypatch.setitem(app.dependency_overrides, get_safety_gate, lambda: MagicMock())
+    response = client.post(
+        "/api/v1/query", json={"query": "What is the current rule?", "collection_id": "sebi_cscrf"},
+    )
+    assert response.status_code == 400
+    assert "requires a registered regulatory grounding policy" in response.json()["detail"]
+    retrieval.search_hybrid.assert_not_called()
 
 
 def test_3_anonymous_user_cannot_query_private_collection(client: TestClient):

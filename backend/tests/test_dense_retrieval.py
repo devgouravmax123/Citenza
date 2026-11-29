@@ -158,12 +158,12 @@ def test_dense_index_edge_cases(tmp_path):
     assert index.search("valid", top_k=-1).total_results == 0
 
 
-def test_retrieval_service_decoupled_bm25_and_dense(tmp_path):
+def test_retrieval_service_decoupled_bm25_and_dense(published_indexes):
     """Verify that RetrievalService keeps BM25 and Dense search distinct."""
     service = RetrievalService(
-        processed_dir="data/processed",
-        indexes_dir=tmp_path,
+        indexes_dir=published_indexes,
         dense_embedder=MockEmbedder(),
+        retrieval_mode="hybrid",
     )
     doc_count, chunk_count = service.load_and_index_corpus("cisa_playbooks")
     assert doc_count >= 1
@@ -181,16 +181,16 @@ def test_retrieval_service_decoupled_bm25_and_dense(tmp_path):
     assert isinstance(res_dense.results[0].score, float)
 
 
-def test_lazy_dense_indexing_after_lexical_loading_synchronizes_generation(tmp_path):
+def test_lazy_dense_indexing_after_lexical_loading_synchronizes_generation(published_indexes):
     """
     Task 12.3E.3.1 Regression:
     Verify that lexical loading followed by dense search lazily builds the dense index,
     and synchronizes the active SnapshotGeneration with both BM25 and Dense components.
     """
     service = RetrievalService(
-        processed_dir="data/processed",
-        indexes_dir=tmp_path,
+        indexes_dir=published_indexes,
         dense_embedder=MockEmbedder(),
+        retrieval_mode="hybrid",
     )
     doc_count, chunk_count = service.load_and_index_corpus("cisa_playbooks")
     assert doc_count >= 1
@@ -212,15 +212,15 @@ def test_lazy_dense_indexing_after_lexical_loading_synchronizes_generation(tmp_p
     assert state.is_dense_indexed is True
 
 
-def test_repeated_dense_searches_do_not_rebuild_index(tmp_path, monkeypatch):
+def test_repeated_dense_searches_do_not_rebuild_index(published_indexes, monkeypatch):
     """
     Task 12.3E.3.1 Regression:
     Ensure repeated dense searches reuse the in-memory dense index without rebuilding.
     """
     service = RetrievalService(
-        processed_dir="data/processed",
-        indexes_dir=tmp_path,
+        indexes_dir=published_indexes,
         dense_embedder=MockEmbedder(),
+        retrieval_mode="hybrid",
     )
     service.load_and_index_corpus("cisa_playbooks")
 
@@ -250,14 +250,13 @@ def test_repeated_dense_searches_do_not_rebuild_index(tmp_path, monkeypatch):
     assert build_call_count == 1
 
 
-def test_lexical_only_mode_does_not_invoke_dense_loading(tmp_path, monkeypatch):
+def test_lexical_only_mode_does_not_invoke_dense_loading(published_indexes, monkeypatch):
     """
     Task 12.3E.3.1 Regression:
     In lexical_only mode, dense indexing is never invoked, and search_dense raises RuntimeError.
     """
     service = RetrievalService(
-        processed_dir="data/processed",
-        indexes_dir=tmp_path,
+        indexes_dir=published_indexes,
         dense_embedder=MockEmbedder(),
         retrieval_mode="lexical_only",
     )
@@ -281,7 +280,7 @@ def test_lexical_only_mode_does_not_invoke_dense_loading(tmp_path, monkeypatch):
     assert build_called is False
 
     # Active generation has no dense index
-    gen = service.get_active_generation()
+    gen = service.get_active_generation('cisa_playbooks')
     assert gen.dense_index is None
 
     # Dense search is rejected with RuntimeError
@@ -295,7 +294,7 @@ def test_dense_loading_remains_collection_scoped(tmp_path):
     Verify that lazy dense loading on one collection does not index or contaminate another.
     """
     service = RetrievalService(
-        processed_dir="data/processed",
+        processed_dir=tmp_path / "processed",
         indexes_dir=tmp_path,
         dense_embedder=MockEmbedder(),
     )
@@ -331,7 +330,7 @@ def test_dense_loading_remains_collection_scoped(tmp_path):
     assert state_b.dense_index is None
 
 
-def test_concurrent_lazy_loading_thread_safety(tmp_path):
+def test_concurrent_lazy_loading_thread_safety(published_indexes):
     """
     Task 12.3E.3.1 Regression:
     Ensure concurrent threads initiating lazy dense loading do not corrupt state
@@ -340,9 +339,9 @@ def test_concurrent_lazy_loading_thread_safety(tmp_path):
     import threading
 
     service = RetrievalService(
-        processed_dir="data/processed",
-        indexes_dir=tmp_path,
+        indexes_dir=published_indexes,
         dense_embedder=MockEmbedder(),
+        retrieval_mode="hybrid",
     )
     service.load_and_index_corpus("cisa_playbooks")
 

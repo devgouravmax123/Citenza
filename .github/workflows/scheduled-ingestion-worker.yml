@@ -1,111 +1,119 @@
-name: Scheduled Ingestion Worker & Guest Sweeper
+name: Scheduled Ingestion Worker and Guest Sweeper
 
 on:
   schedule:
-    # Run every 15 minutes to process queued documents and sweep expired guest sessions
-    - cron: '*/15 * * * *'
-  workflow_dispatch: # Enable manual on-demand trigger via GitHub Console or CLI
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      prepare_model:
+        description: Prewarm the model and dependency caches without processing documents
+        type: boolean
+        default: false
 
-# Ensure only one runner executes at a time; never abruptly cancel an active ingestion batch
+permissions:
+  contents: read
+
 concurrency:
   group: ingestion-worker-runner
   cancel-in-progress: false
 
 jobs:
-  ingest-and-sweep:
-    name: Process Ingestion Queue & Purge Expired Guests
+  consume:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'workflow_dispatch' || vars.ENABLE_SCHEDULED_WORKER == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # Activation Gate: Scheduled runs are dormant until ENABLE_SCHEDULED_WORKER is set to 'true'.
-    # Manual execution via workflow_dispatch is always permitted.
-    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_SCHEDULED_WORKER == 'true'
-
+    timeout-minutes: ${{ inputs.prepare_model && 16 || 9 }}
+    env:
+      PYTHONPATH: backend
+      APP_ENV: worker
+      STORAGE_PROVIDER: b2
+      DB_POOL_SIZE: '4'
+      DB_MAX_OVERFLOW: '0'
+      DB_POOL_TIMEOUT: '5'
+      HF_HOME: ${{ github.workspace }}/.hf-models
+      TOKENIZERS_PARALLELISM: 'false'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
         with:
-          python-version: '3.12'
-          cache: 'pip'
-          cache-dependency-path: backend/requirements.txt
-
-      - name: Validate Required Secrets (Fail-Closed)
-        shell: bash
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.14'
+          cache: pip
+          cache-dependency-path: backend/requirements-api.lock
+      - name: Install lean dependencies
+        run: python -m pip install --require-hashes -r backend/requirements-api.lock
+      - name: Revoke expired guests and resume guest cleanup
+        if: inputs.prepare_model != true
         env:
-          HAS_WORKER_DB: ${{ secrets.WORKER_DATABASE_URL != '' }}
-          HAS_API_DB: ${{ secrets.DATABASE_URL != '' }}
-          HAS_STORAGE_PROVIDER: ${{ secrets.STORAGE_PROVIDER != '' }}
-          HAS_S3_BUCKET: ${{ secrets.S3_BUCKET_NAME != '' }}
-          HAS_S3_KEY: ${{ secrets.S3_ACCESS_KEY_ID != '' }}
-          HAS_S3_SECRET: ${{ secrets.S3_SECRET_ACCESS_KEY != '' }}
-          HAS_S3_ENDPOINT: ${{ secrets.S3_ENDPOINT_URL != '' }}
+          DEPLOYMENT_PROFILE: guest-sweeper
+          DATABASE_URL: ${{ secrets.SWEEPER_DATABASE_URL }}
         run: |
-          missing=0
-          if [ "$HAS_WORKER_DB" != "true" ]; then
-            echo "::error::Missing required secret: WORKER_DATABASE_URL"
-            missing=1
-          fi
-          if [ "$HAS_API_DB" != "true" ]; then
-            echo "::error::Missing required secret: DATABASE_URL"
-            missing=1
-          fi
-          if [ "$HAS_STORAGE_PROVIDER" != "true" ]; then
-            echo "::error::Missing required secret: STORAGE_PROVIDER"
-            missing=1
-          fi
-          if [ "$HAS_S3_BUCKET" != "true" ]; then
-            echo "::error::Missing required secret: S3_BUCKET_NAME"
-            missing=1
-          fi
-          if [ "$HAS_S3_KEY" != "true" ]; then
-            echo "::error::Missing required secret: S3_ACCESS_KEY_ID"
-            missing=1
-          fi
-          if [ "$HAS_S3_SECRET" != "true" ]; then
-            echo "::error::Missing required secret: S3_SECRET_ACCESS_KEY"
-            missing=1
-          fi
-          if [ "$HAS_S3_ENDPOINT" != "true" ]; then
-            echo "::error::Missing required secret: S3_ENDPOINT_URL"
-            missing=1
-          fi
-          if [ $missing -ne 0 ]; then
-            echo "Fail-closed check: Scheduled runner cannot operate safely without all required production secrets."
-            exit 1
-          fi
-          echo "All required secret configurations verified."
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
-
-      - name: Run Bounded Ingestion Worker
+          test -n "$DATABASE_URL" || { echo '::error::SWEEPER_DATABASE_URL is required'; exit 1; }
+          timeout --kill-after=5s 40s python -m app.services.guest_service --batch-limit 25
+      - name: Check due work with the worker identity
+        if: inputs.prepare_model != true
+        id: queue
         env:
-          PYTHONPATH: backend
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DEPLOYMENT_PROFILE: scheduled-worker
           WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
-          STORAGE_PROVIDER: ${{ secrets.STORAGE_PROVIDER }}
           S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
           S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
           S3_REGION_NAME: ${{ secrets.S3_REGION_NAME }}
         run: |
-          python -m app.ingestion.worker --max-jobs 10 --exit-when-idle --timeout-seconds 300
-
-      - name: Run Expired Guest Sweeper
+          result=0
+          timeout --kill-after=5s 25s python -m app.ingestion.worker --check-work || result=$?
+          case "$result" in
+            0) echo 'due=false' >> "$GITHUB_OUTPUT" ;;
+            10) echo 'due=true' >> "$GITHUB_OUTPUT" ;;
+            *) exit "$result" ;;
+          esac
+      - uses: actions/cache/restore@v4
+        id: model
+        if: inputs.prepare_model == true || steps.queue.outputs.due == 'true'
+        with:
+          path: .hf-models
+          key: bge-small-v1.5-${{ hashFiles('backend/app/retrieval/dense_embedder.py') }}
+      - uses: actions/cache/restore@v4
+        id: worker-deps-cache
+        if: inputs.prepare_model == true || steps.queue.outputs.due == 'true'
+        with:
+          path: ${{ runner.temp }}/ingestion-pip
+          key: ingestion-pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('backend/requirements-worker.lock') }}
+      - name: Install CPU ingestion dependencies
+        if: inputs.prepare_model == true || steps.queue.outputs.due == 'true'
         env:
-          PYTHONPATH: backend
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          STORAGE_PROVIDER: ${{ secrets.STORAGE_PROVIDER }}
+          PIP_CACHE_DIR: ${{ runner.temp }}/ingestion-pip
+        run: python -m pip install --require-hashes -r backend/requirements-worker.lock
+      - uses: actions/cache/save@v4
+        if: (inputs.prepare_model == true || steps.queue.outputs.due == 'true') && steps.worker-deps-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/ingestion-pip
+          key: ${{ steps.worker-deps-cache.outputs.cache-primary-key }}
+      - name: Prepare the pinned model cache
+        if: (inputs.prepare_model == true || steps.queue.outputs.due == 'true') && steps.model.outputs.cache-hit != 'true'
+        env:
+          MODEL_TIMEOUT: ${{ inputs.prepare_model && '660s' || '180s' }}
+        run: |
+          timeout --kill-after=5s "$MODEL_TIMEOUT" python -c 'from app.retrieval.dense_embedder import DenseEmbedder; DenseEmbedder().embed_texts(["Model initialization fixture"])'
+      - uses: actions/cache/save@v4
+        if: (inputs.prepare_model == true || steps.queue.outputs.due == 'true') && steps.model.outputs.cache-hit != 'true'
+        with:
+          path: .hf-models
+          key: ${{ steps.model.outputs.cache-primary-key }}
+      - name: Process one bounded batch
+        if: steps.queue.outputs.due == 'true'
+        env:
+          DEPLOYMENT_PROFILE: scheduled-worker
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
           S3_BUCKET_NAME: ${{ secrets.S3_BUCKET_NAME }}
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
           S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
           S3_REGION_NAME: ${{ secrets.S3_REGION_NAME }}
         run: |
-          python -m app.services.guest_service --batch-limit 50 --max-age-hours 24
-
+          timeout --kill-after=10s 300s python -m app.ingestion.worker --exit-when-idle --max-jobs 5 --timeout-seconds 250

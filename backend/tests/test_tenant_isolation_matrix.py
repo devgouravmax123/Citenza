@@ -575,10 +575,8 @@ def test_query_cross_tenant_content_marker_isolation(tenant_matrix):
     # 1. Collection lookup returns col_a
     # 2. Membership lookup returns mem_a_owner
     mock_db = MagicMock()
-    mock_db.query.return_value.filter.return_value.first.side_effect = [
-        t["col_a"],
-        t["mem_a_owner"],
-    ]
+    mock_db.query.return_value.filter.return_value.with_for_update.return_value.first.return_value = t["col_a"]
+    mock_db.query.return_value.filter.return_value.first.return_value = t["mem_a_owner"]
 
     # Mock embedder
     mock_embedder = MagicMock()

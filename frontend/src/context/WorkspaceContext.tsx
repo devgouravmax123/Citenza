@@ -10,6 +10,7 @@ import {
   createWorkspace,
   fetchWorkspaceCollections,
   createWorkspaceCollection,
+  deleteWorkspaceCollection,
 } from '../api/client';
 import { useAuth } from './AuthContext';
 
@@ -29,6 +30,7 @@ interface WorkspaceContextValue {
   isCollectionsLoading: boolean;
   collectionsError: string | null;
   createNewCollection: (input: WorkspaceCollectionCreateInput) => Promise<WorkspaceCollection>;
+  deleteExistingCollection: (collectionId: string) => Promise<void>;
   refreshCollections: () => Promise<void>;
 }
 
@@ -62,6 +64,7 @@ const defaultWorkspaceValue: WorkspaceContextValue = {
     created_at: '',
     updated_at: '',
   }),
+  deleteExistingCollection: async () => {},
   refreshCollections: async () => {},
 };
 
@@ -239,6 +242,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return col;
   };
 
+  const deleteExistingCollection = async (collectionId: string): Promise<void> => {
+    if (!token) throw new Error('Authentication required to delete a collection.');
+    if (!activeWorkspaceId) throw new Error('No active workspace selected.');
+
+    await deleteWorkspaceCollection(activeWorkspaceId, collectionId, token);
+    await refreshCollections();
+  };
+
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) || null;
 
   return (
@@ -256,6 +267,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         isCollectionsLoading,
         collectionsError,
         createNewCollection,
+        deleteExistingCollection,
         refreshCollections,
       }}
     >

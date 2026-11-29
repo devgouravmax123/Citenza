@@ -15,6 +15,9 @@ class RetrievalFilter(BaseModel):
     document_id: Optional[str] = Field(None, description="Filter to a specific circular/document ID")
     start_date: Optional[str] = Field(None, description="Earliest issue_date in YYYY-MM-DD")
     end_date: Optional[str] = Field(None, description="Latest issue_date in YYYY-MM-DD")
+    excluded_document_ids: Optional[List[str]] = Field(
+        None, description="List of document IDs explicitly excluded from retrieval (e.g. deleted documents)"
+    )
 
 
 class RetrievalResult(BaseModel):

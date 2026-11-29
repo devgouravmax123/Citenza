@@ -4,6 +4,7 @@ import type { QueryHistoryItem, QueryHistoryDetail } from '../types/history';
 import { fetchQueryHistory, fetchQueryHistoryDetail } from '../api/client';
 
 interface QueryHistoryDrawerProps {
+  workspaceId?: string | null;
   isOpen: boolean;
   onClose: () => void;
   onReplayQuery?: (queryText: string, collectionId: string) => void;
@@ -11,7 +12,7 @@ interface QueryHistoryDrawerProps {
 
 const PAGE_SIZE = 10;
 
-export function QueryHistoryDrawer({ isOpen, onClose, onReplayQuery }: QueryHistoryDrawerProps) {
+export function QueryHistoryDrawer({ isOpen, onClose, onReplayQuery, workspaceId }: QueryHistoryDrawerProps) {
   const { token, user, isAuthenticated } = useAuth();
 
   const historyRequestIdRef = useRef<number>(0);
@@ -56,7 +57,7 @@ export function QueryHistoryDrawer({ isOpen, onClose, onReplayQuery }: QueryHist
       const reqId = ++historyRequestIdRef.current;
       const reqUserId = user?.id;
 
-      if (!token || !isAuthenticated || !reqUserId) {
+      if (!token || !isAuthenticated || !reqUserId || workspaceId === null) {
         resetAllHistoryState();
         return;
       }
@@ -68,6 +69,7 @@ export function QueryHistoryDrawer({ isOpen, onClose, onReplayQuery }: QueryHist
         const res = await fetchQueryHistory(token, {
           limit: PAGE_SIZE,
           offset: pageOffset,
+          workspaceId,
         });
         if (
           reqId !== historyRequestIdRef.current ||
@@ -98,7 +100,7 @@ export function QueryHistoryDrawer({ isOpen, onClose, onReplayQuery }: QueryHist
         }
       }
     },
-    [token, isAuthenticated, user?.id, resetAllHistoryState]
+    [token, isAuthenticated, user?.id, resetAllHistoryState, workspaceId]
   );
 
   useEffect(() => {

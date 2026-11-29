@@ -497,14 +497,18 @@ class TestDualEngineParity:
         assert len(docs_pg) == 1
         assert docs_file[0].document_id == docs_pg[0].document_id == "doc_idempotent"
 
-    def test_authoritative_corpus_fixture_counts_and_dense_integrity(self):
+    def test_authoritative_corpus_fixture_counts_and_dense_integrity(self, processed_cisa):
         """
         Validates the authoritative corpus on disk against ground-truth invariants:
         - cisa_playbooks documents discoverable
         - 46 chunks total with correct document mapping
         - Dense embeddings strictly match 384 dimensions and source model
         """
-        file_factory = FileStorageRepositoryFactory(processed_dir="data/processed")
+        from app.retrieval.dense import DenseIndex
+        from app.retrieval.dense_embedder import DEFAULT_MODEL_NAME, DenseEmbedder
+        from evaluation.stage_d_dataset import APPROVED_SNAPSHOT_MAPPINGS
+
+        file_factory = FileStorageRepositoryFactory(processed_dir=processed_cisa)
         doc_repo = file_factory.get_document_repository()
         chunk_repo = file_factory.get_chunk_repository()
 
@@ -516,19 +520,20 @@ class TestDualEngineParity:
         assert len(chunks) == 46, f"Expected 46 chunks in cisa_playbooks corpus, got {len(chunks)}"
         assert len(chunk_repo.list_all_chunks_global()) >= 46
 
-        # Validate dense index matches
-        meta_path = Path("data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/dense_index_meta.json")
-        arr_path = Path("data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/dense_index.npy")
-        assert meta_path.exists() and arr_path.exists()
-
-        with open(meta_path, "r", encoding="utf-8") as f:
-            meta = json.load(f)
-        assert meta["model_name"] == "BAAI/bge-small-en-v1.5"
+        repo_root = Path(__file__).resolve().parents[2]
+        snapshot = repo_root / APPROVED_SNAPSHOT_MAPPINGS["cisa_playbooks"].relative_snapshot_dir
+        corpus_docs = {doc.document_id: doc for doc in docs}
+        chunks_by_id = {chunk.chunk_id: chunk for chunk in chunks}
+        meta = json.loads((snapshot / "dense_index_meta.json").read_text(encoding="utf-8"))
+        vectors = np.load(snapshot / "dense_index.npy", allow_pickle=False)
+        assert vectors.shape == (46, 384)
+        assert np.isfinite(vectors).all()
+        assert meta["model_name"] == DEFAULT_MODEL_NAME
         assert meta["embedding_dim"] == 384
         assert meta["num_chunks"] == 46
         assert len(meta["chunk_ids"]) == 46
 
         # Check that chunk_ids in dense index match actual chunks
-        corpus_chunk_ids = {c.chunk_id for c in chunks}
-        for cid in meta["chunk_ids"]:
-            assert cid in corpus_chunk_ids, f"Dense index refers to unknown chunk '{cid}'"
+        assert set(meta["chunk_ids"]) == chunks_by_id.keys()
+        pinned_order = [chunks_by_id[cid] for cid in meta["chunk_ids"]]
+        assert DenseIndex(embedder=DenseEmbedder(), index_dir=snapshot).load(pinned_order, corpus_docs)

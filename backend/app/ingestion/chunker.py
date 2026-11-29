@@ -1,20 +1,36 @@
+import re
 from typing import List
 from app.schemas.document import PageContent, ChunkRecord
+
+
+_HEADING = re.compile(r"^(?:(?:section|chapter|appendix|annex(?:ure)?|article|clause|part)\b|\d+(?:\.\d+)*[.)]\s)", re.I)
+
+
+def _is_heading(line: str) -> bool:
+    return len(line) <= 100 and not line.endswith((".", ";", "?")) and bool(_HEADING.match(line))
+
+
+def _is_table(paragraph: str) -> bool:
+    rows = paragraph.splitlines()
+    return len(rows) >= 3 and all(re.search(r"\S[ \t]{2,}\S", row) for row in rows)
 
 
 class TextChunker:
     """Deterministic chunker with word-level sliding window across page boundaries."""
 
-    def __init__(self, chunk_size_words: int = 350, chunk_overlap_words: int = 40):
-        if chunk_overlap_words >= chunk_size_words:
+    def __init__(self, chunk_size_words: int = 350, chunk_overlap_words: int = 40, *, structure_aware: bool = False):
+        if chunk_overlap_words < 0 or chunk_overlap_words >= chunk_size_words:
             raise ValueError("chunk_overlap_words must be strictly smaller than chunk_size_words")
         self.chunk_size_words = chunk_size_words
         self.chunk_overlap_words = chunk_overlap_words
+        self.structure_aware = structure_aware
 
     def chunk_document(self, document_id: str, pages: List[PageContent]) -> List[ChunkRecord]:
         """Convert page contents into deterministic chunk records with stable IDs and page boundaries."""
         if not pages:
             return []
+        if self.structure_aware:
+            return self._chunk_sections(document_id, pages)
 
         # Build list of words with word-to-page tracking to preserve exact page provenance
         word_tokens: List[str] = []
@@ -66,4 +82,48 @@ class TextChunker:
             if end_idx >= total_words:
                 break
 
+        return chunks
+
+    def _chunk_sections(self, document_id: str, pages: List[PageContent]) -> List[ChunkRecord]:
+        """Keep paragraphs, tables and physical pages intact when they fit the word budget."""
+        chunks = []
+        heading = None
+        step = self.chunk_size_words - self.chunk_overlap_words
+
+        def emit(text, page, kind):
+            words = list(re.finditer(r"\S+", text))
+            for start in range(0, len(words), step):
+                end = min(start + self.chunk_size_words, len(words))
+                index = len(chunks)
+                chunks.append(ChunkRecord(
+                    chunk_id=f"{document_id}_s1_p{page.page_number}_{index}", document_id=document_id,
+                    text=text[words[start].start():words[end - 1].end()], page_start=page.page_number,
+                    page_end=page.page_number, is_ocr=page.is_ocr, chunk_type=kind,
+                    metadata={"chunk_index": index, "word_count": end - start,
+                              "section_heading": heading, "chunking_strategy": "structure_v1"},
+                ))
+                if end == len(words):
+                    break
+
+        for page in pages:
+            paragraphs = re.split(r"\n[ \t]*\n", page.text.strip())
+            pending = []
+            pending_words = 0
+            for paragraph in filter(None, paragraphs):
+                first_line = paragraph.splitlines()[0].strip()
+                starts_section = _is_heading(first_line)
+                is_table = _is_table(paragraph)
+                words = len(paragraph.split())
+                if pending and (starts_section or is_table or pending_words + words > self.chunk_size_words):
+                    emit("\n\n".join(pending), page, "body")
+                    pending, pending_words = [], 0
+                if starts_section:
+                    heading = first_line
+                if is_table:
+                    emit(paragraph, page, "table")
+                else:
+                    pending.append(paragraph)
+                    pending_words += words
+            if pending:
+                emit("\n\n".join(pending), page, "body")
         return chunks

@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ResultsPanel } from '../src/components/ResultsPanel.tsx';
+import { ResultsPanel, citationIndexes } from '../src/components/ResultsPanel.tsx';
 import { EvidenceCard } from '../src/components/EvidenceCard.tsx';
+import { ResearchText } from '../src/components/ResearchText.tsx';
 
 const baseExcerpt = {
   excerpt_id: 'exc_test_001',
@@ -48,9 +49,9 @@ test('1. ResultsPanel: renders non-empty answer_text in direct grounded answer c
     response: resp,
   }));
 
-  assert.match(html, /Direct Grounded Answer/);
+  assert.match(html, /data-testid="direct-answer-text"/);
   assert.match(html, /The security policy provides a structured approach to cybersecurity resilience across systems\./);
-  assert.match(html, /Fully Supported by Evidence/);
+  assert.match(html, /Answer with sources/);
 });
 
 test('2. ResultsPanel: does not render direct answer card when answer_text is missing or empty', () => {
@@ -65,7 +66,7 @@ test('2. ResultsPanel: does not render direct answer card when answer_text is mi
     response: respMissing,
   }));
 
-  assert.doesNotMatch(htmlMissing, /Direct Grounded Answer/);
+  assert.doesNotMatch(htmlMissing, /data-testid="direct-answer-text"/);
 
   const respEmpty = {
     ...baseResponse,
@@ -78,15 +79,15 @@ test('2. ResultsPanel: does not render direct answer card when answer_text is mi
     response: respEmpty,
   }));
 
-  assert.doesNotMatch(htmlEmpty, /Direct Grounded Answer/);
+  assert.doesNotMatch(htmlEmpty, /data-testid="direct-answer-text"/);
 });
 
 test('3. ResultsPanel: displays distinct synthesis status labels accurately and without legal overclaims', () => {
   const testCases = [
-    { status: 'FULLY_ANSWERED', expected: 'Fully Supported by Evidence' },
-    { status: 'PARTIALLY_ANSWERED', expected: 'Partially Answered \\(Gaps Disclosed\\)' },
-    { status: 'ABSTAINED', expected: 'Controlled Abstention' },
-    { status: 'PROVIDER_FAILED', expected: 'Synthesis Service Unavailable' },
+    { status: 'FULLY_ANSWERED', expected: 'Answer with sources' },
+    { status: 'PARTIALLY_ANSWERED', expected: 'Partially answered' },
+    { status: 'ABSTAINED', expected: 'Insufficient evidence' },
+    { status: 'PROVIDER_FAILED', expected: 'Answer service unavailable' },
   ];
 
   for (const { status, expected } of testCases) {
@@ -128,12 +129,12 @@ test('4. ResultsPanel: displays unresolved subquestions compactly', () => {
     response: resp,
   }));
 
-  assert.match(html, /Unresolved Sub-questions \(1\)/);
+  assert.match(html, /Open questions/);
   assert.match(html, /What is the compliance penalty schedule under Section 15HA\?/);
   assert.match(html, /Penalty schedules are not contained in the indexed document snapshot\./);
 });
 
-test('5. ResultsPanel: displays synthesis failure reason only when safe and useful', () => {
+test('5. ResultsPanel: withholds interrupted synthesis and internal provider detail', () => {
   const resp = {
     ...baseResponse,
     answer_text: 'Partial text generated before service interruption.',
@@ -147,8 +148,9 @@ test('5. ResultsPanel: displays synthesis failure reason only when safe and usef
     response: resp,
   }));
 
-  assert.match(html, /Synthesis Note:/);
-  assert.match(html, /Synthesis upstream timeout after 5000ms\./);
+  assert.match(html, /Answer service unavailable/);
+  assert.match(html, /read the verified excerpts/);
+  assert.doesNotMatch(html, /upstream timeout|Partial text generated|Copy answer/);
 });
 
 test('6. ResultsPanel: preserves safety-gate disposition, warnings, and corpus boundary', () => {
@@ -175,11 +177,40 @@ test('6. ResultsPanel: preserves safety-gate disposition, warnings, and corpus b
     selectedCollection: demoCollection,
   }));
 
-  assert.match(html, /Safety Gate Disposition/);
-  assert.match(html, /Document Excerpts — Qualifications Apply/);
-  assert.match(html, /Regulatory Warnings &amp; Caveats \(1\)/);
-  assert.match(html, /Corpus Boundary:/);
+  assert.match(html, /Evidence and scope notes/);
+  assert.match(html, /Evidence disposition qualified historical excerpts/);
+  assert.match(html, /Scope Warning: Verification limited to indexed documents/);
   assert.match(html, /Indexed documents in active snapshot\./);
+});
+
+test('ResearchText structures Markdown while escaping active markup and unsafe links', () => {
+  const html = renderToStaticMarkup(React.createElement(ResearchText, {
+    text: '## Summary\n\n- **90 days**\n\n| Data | Days |\n| --- | --- |\n| Logs | 90 |\n\n```\n<unsafe>\n```\n\n<img src=x onerror=alert(1)> [click](javascript:alert(1))',
+  }));
+  assert.match(html, /<h3>Summary<\/h3>/);
+  assert.match(html, /<ul><li><strong>90 days<\/strong><\/li><\/ul>/);
+  assert.match(html, /<table>.*<td>90<\/td>.*<\/table>/);
+  assert.match(html, /<code>&lt;unsafe&gt;<\/code>/);
+  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /<img|<a\b|href=/);
+});
+
+test('Citation links require the served document, chunk, page range and collection to match', () => {
+  const citation = { document_id: baseExcerpt.document_id, source_chunk_id: baseExcerpt.source_chunk_id, page_start: 13, page_end: 13, collection_id: 'authorized' };
+  const excerpt = { ...baseExcerpt, collection_id: 'authorized' };
+  const claim = { claim_text: 'Supported claim', citations: [citation] };
+  assert.deepEqual(citationIndexes(claim, [
+    { ...excerpt, document_id: 'different' },
+    { ...excerpt, page_end: 14 },
+    { ...excerpt, collection_id: 'different' },
+    { ...excerpt, source_chunk_id: 'different' },
+    excerpt,
+  ]), [4]);
+  const props = { isLoading: false, response: { ...baseResponse, verified_excerpts: [excerpt] }, selectedCollection: { collection_id: 'different', is_private: true } };
+  const authorized = { ...props, selectedCollection: { ...props.selectedCollection, collection_id: 'authorized' } };
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(ResultsPanel, { ...props, token: 'fixture', workspaceId: 'ws' })), /Preview cited page/);
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(ResultsPanel, authorized)), /Preview cited page/);
+  assert.match(renderToStaticMarkup(React.createElement(ResultsPanel, { ...authorized, token: 'fixture', workspaceId: 'ws' })), /Preview cited page/);
 });
 
 test('7. EvidenceCard: clarifies unresolved currency without implying active law', () => {

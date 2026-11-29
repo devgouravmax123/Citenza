@@ -3,6 +3,7 @@ Query API router implementing POST /api/v1/query.
 """
 from typing import Optional, Set, List, Dict, Any
 import logging
+from threading import Lock
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import ValidationError
 
@@ -15,6 +16,8 @@ from app.schemas.safety_gate import (
     ValidatedExcerptItem,
 )
 from app.retrieval.service import RetrievalService
+from app.retrieval.snapshot_store import SnapshotIntegrityError
+from app.persistence.postgres import get_api_repository_factory
 from app.grounding.safety_gate import AnswerSafetyGate
 from app.grounding.validator import CitationValidator
 from app.synthesis.service import SynthesisService, get_synthesis_service
@@ -23,6 +26,7 @@ from app.core.rate_limiter import get_query_rate_limiter
 from app.grounding.classifier import QueryIntent, classify_query_intent
 from app.grounding.relevance import filter_relevant_candidates, RelevanceDecisionCode
 from app.grounding.scope import evaluate_query_collection_scope, ScopeMatchStatus
+from app.core.request_work import bounded_request
 from app.core.config import Settings, get_settings
 from app.ingestion.collection_registry import CollectionRegistry, UnknownCollectionError
 from app.schemas.manifest import (
@@ -66,29 +70,32 @@ def get_collection_registry(settings: Settings = Depends(get_settings)) -> Colle
     return _collection_registry
 
 
+_retrieval_init_lock = Lock()
+
+
 def get_retrieval_service(settings: Settings = Depends(get_settings)) -> RetrievalService:
     """Dependency provider for the shared RetrievalService instance."""
     global _retrieval_service
     if not isinstance(settings, Settings):
         settings = get_settings()
-    if (
-        _retrieval_service is None
-        or str(_retrieval_service.processed_dir) != settings.processed_dir
-        or str(_retrieval_service.indexes_dir) != settings.indexes_dir
-        or _retrieval_service.retrieval_mode != settings.retrieval_mode.strip().lower()
-    ):
-        service = RetrievalService(
-            processed_dir=settings.processed_dir,
-            indexes_dir=settings.indexes_dir,
-            retrieval_mode=settings.retrieval_mode,
-        )
-        service.load_and_index_corpus()
-        service.load_and_index_dense()
-        _retrieval_service = service
-    else:
-        # Check if active index snapshot was updated and reload atomically
-        _retrieval_service.reload_if_stale()
-    return _retrieval_service
+    with _retrieval_init_lock:
+        if (
+            _retrieval_service is None
+            or str(_retrieval_service.processed_dir) != settings.processed_dir
+            or str(_retrieval_service.indexes_dir) != settings.indexes_dir
+            or _retrieval_service.retrieval_mode != settings.retrieval_mode.strip().lower()
+        ):
+            service = RetrievalService(
+                processed_dir=settings.processed_dir,
+                indexes_dir=settings.indexes_dir,
+                retrieval_mode=settings.retrieval_mode,
+                repository_factory=get_api_repository_factory(settings) if settings.is_database_enabled else None,
+            )
+            if settings.deployment_profile != "render-free":
+                service.load_and_index_corpus()
+                service.load_and_index_dense()
+            _retrieval_service = service
+        return _retrieval_service
 
 
 def get_safety_gate(
@@ -218,7 +225,7 @@ def build_response_narrative(
     summary="List available queryable document collections",
     description="Returns discovery metadata for enabled collections that have an active published snapshot.",
 )
-async def list_available_collections(
+def list_available_collections(
     collection_registry: Optional[CollectionRegistry] = Depends(get_collection_registry),
     retrieval_service: Optional[RetrievalService] = Depends(get_retrieval_service),
 ) -> List[CollectionSummary]:
@@ -226,6 +233,8 @@ async def list_available_collections(
     Returns public discovery summaries for registered collections.
     Strictly filters to collections that are enabled AND have an active, verified published snapshot.
     """
+    if get_settings().deployment_profile == "render-free":
+        return []
     if collection_registry is None or not hasattr(collection_registry, "list_collections"):
         collection_registry = get_collection_registry()
     if retrieval_service is None or not hasattr(retrieval_service, "get_active_snapshot_dir"):
@@ -270,7 +279,8 @@ async def list_available_collections(
         "verifies excerpts through the AnswerSafetyGate, and returns grounded excerpts or controlled abstention."
     ),
 )
-async def query_documents(
+@bounded_request
+def query_documents(
     request: QueryRequest,
     http_request: Request,
     retrieval_service: Optional[RetrievalService] = Depends(get_retrieval_service),
@@ -309,6 +319,7 @@ async def query_documents(
             db_col = (
                 db.query(CollectionModel)
                 .filter(func.lower(CollectionModel.id) == requested_cid.lower())
+                .with_for_update(read=True)
                 .first()
             )
         except Exception as e:
@@ -316,8 +327,11 @@ async def query_documents(
                 db.rollback()
             except Exception:
                 pass
-            logger.warning(f"Error resolving CollectionModel in DB: {e}")
-            db_col = None
+            raise HTTPException(503, "Collection authorization is temporarily unavailable.") from None
+
+    workspace_only = get_settings().deployment_profile == "render-free"
+    if workspace_only and (db_col is None or db_col.is_public or db_col.is_system):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection not found.")
 
     # Internal system collection: system_legacy_jobs is strictly unavailable for queries
     if requested_cid.lower() == "system_legacy_jobs" or (db_col and db_col.id == "system_legacy_jobs"):
@@ -372,7 +386,8 @@ async def query_documents(
                 detail="Authentication required to access guest collection.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        expected_cid = f"guest_col_{guest_session['session_id'][:8]}"
+        from app.services.guest_service import get_guest_canonical_collection_id
+        expected_cid = get_guest_canonical_collection_id(guest_session["session_id"])
         if requested_cid != expected_cid:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -382,7 +397,7 @@ async def query_documents(
     grounding_policy: Optional[GroundingPolicyDeclaration] = None
 
     # Check declarative collection registry for manifest & published snapshot existence
-    if not collection_registry.has_collection(requested_cid):
+    if workspace_only or not collection_registry.has_collection(requested_cid):
         if db_col is not None:
             has_data = False
             if hasattr(retrieval_service, "has_collection_data"):
@@ -396,14 +411,14 @@ async def query_documents(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Collection '{requested_cid}' is unpublished; no active published index snapshot was found.",
                 )
-            policy_type_val = GroundingPolicyType.GENERAL_STATIC
-            enforce_graph_flag = bool(getattr(db_col, "enforce_regulatory_graph", False) or False)
+            if db_col.enforce_regulatory_graph:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Collection '{requested_cid}' requires a registered regulatory grounding policy.",
+                )
             grounding_policy = GroundingPolicyDeclaration(
-                policy_type=policy_type_val,
-                policy_version="1.0.0",
-                enforce_regulatory_graph=enforce_graph_flag,
-                abstain_on_graph_unresolved=enforce_graph_flag,
-                require_temporal_coherence=False,
+                policy_type=GroundingPolicyType.GENERAL_STATIC,
+                enforce_regulatory_graph=False,
             )
             collection_manifest = CollectionManifest(
                 collection_id=db_col.id,
@@ -489,6 +504,8 @@ async def query_documents(
             filters=filters,
             collection_id=resolved_cid,
         )
+    except SnapshotIntegrityError:
+        raise
     except Exception as e:
         logger.error(f"Retrieval execution failure for query length {len(query)}: {str(e)}")
         raise HTTPException(

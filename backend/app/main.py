@@ -1,10 +1,12 @@
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pathlib import Path
-import os
 import logging
+from secrets import compare_digest
 
 from app.core.config import Settings, get_settings
+from app.retrieval.snapshot_store import SnapshotIntegrityError
 
 # Configure the 'app' logger hierarchy to emit INFO-level messages without altering third-party loggers
 app_logger = logging.getLogger("app")
@@ -23,12 +25,30 @@ if not app_logger.handlers:
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
+settings.validate_api_runtime()
 
 app = FastAPI(
     title="SEBI Circular Q&A Assistant API",
     description="Educational API for querying official SEBI circulars with supersession awareness",
     version="0.1.0",
 )
+
+
+async def enforce_release_maintenance(request: Request, call_next):
+    if request.method == "GET" and request.url.path in ("/health", "/ready"):
+        return await call_next(request)
+    supplied = request.headers.get("X-Citenza-Maintenance", "")
+    if compare_digest(supplied.encode(), settings.release_maintenance_token.encode()):
+        return await call_next(request)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "Citenza is temporarily unavailable for maintenance."},
+        headers={"Cache-Control": "no-store", "Retry-After": "60"},
+    )
+
+
+if settings.release_maintenance_token is not None:
+    app.middleware("http")(enforce_release_maintenance)
 
 # Configure CORS using validated origins from Settings
 try:
@@ -46,8 +66,13 @@ app.add_middleware(
 )
 
 
-from fastapi.responses import JSONResponse
-from fastapi import Request
+@app.exception_handler(SnapshotIntegrityError)
+async def unverified_snapshot_handler(_: Request, __: SnapshotIntegrityError):
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "The search index is temporarily unavailable."},
+    )
+
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
@@ -101,6 +126,10 @@ def get_readiness(current_settings: "Settings" = Depends(get_settings)) -> dict:
     import json
     errors = []
 
+    if current_settings.deployment_profile == "render-free":
+        from app.services.readiness import hosted_readiness
+        return hosted_readiness(current_settings)
+
     # 1. Search index readiness and manifest validity
     indexes_dir = Path(current_settings.indexes_dir)
     active_ptr_path = indexes_dir / "active_snapshot.json"
@@ -146,20 +175,10 @@ def get_readiness(current_settings: "Settings" = Depends(get_settings)) -> dict:
     # 2. Database readiness if configured
     if current_settings.is_database_enabled and current_settings.database_url:
         try:
-            from app.api.deps import _db_engine, get_db_session
-            from sqlalchemy import create_engine, text
-            global _readiness_engine
-            if "_readiness_engine" not in globals() or _readiness_engine is None:
-                _readiness_engine = create_engine(
-                    current_settings.database_url,
-                    pool_pre_ping=True,
-                    pool_size=1,
-                    max_overflow=0,
-                    pool_timeout=current_settings.db_pool_timeout,
-                    pool_recycle=current_settings.db_pool_recycle,
-                )
-            with _readiness_engine.connect() as conn:
-                conn.execute(text("SELECT 1;"))
+            from sqlalchemy import text
+            from app.persistence.postgres import get_api_repository_factory
+            with get_api_repository_factory(current_settings).engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
         except Exception as e:
             logger.error(
                 f"Database readiness probe failed for target '{current_settings.sanitized_database_url}': {type(e).__name__}"

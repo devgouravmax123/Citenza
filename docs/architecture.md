@@ -55,10 +55,10 @@ flowchart TD
   - Fail-closed workspace authorization: unauthorized access returns HTTP 404 to prevent enumeration.
 - **Ingestion Streaming:** Receives multipart PDF streams, validates `%PDF-` magic bytes, computes SHA-256 digests, and streams to Backblaze B2.
 - **Query Pipeline:**
-  - Collection-scoped hybrid retrieval (BM25 lexical + dense vector search via `BAAI/bge-small-en-v1.5`).
+  - Collection-scoped BM25 on Render Free. Optional hybrid profiles combine BM25 and BGE-small-en-v1.5 cosine search with reciprocal rank fusion.
   - Substantive relevance filtering ensuring candidate passages directly address query terms.
   - Mechanical `AnswerSafetyGate` validating claim citations against retrieved candidate chunks verbatim.
-  - Grounded synthesis dispatch to Groq (`llama-3.3-70b-versatile`) with strict fallback to `MockSynthesisProvider` for offline testing.
+  - Grounded synthesis dispatch to Groq (`openai/gpt-oss-120b` by default). Offline testing uses `MockSynthesisProvider`.
 
 ### 2.3. Data & Storage Tier
 - **Database (Neon PostgreSQL):**
@@ -68,7 +68,7 @@ flowchart TD
 - **Object Storage (Backblaze B2):**
   - S3-compatible object storage for immutable raw PDF binaries and published index snapshot bundles (`chunks.json`, `documents.json`, `dense_index.npy`, `manifest.json`).
 - **Synthesis Provider (Groq):**
-  - High-throughput inference for `llama-3.3-70b-versatile` executing under strict JSON contracts and evidence context limits.
+  - Hosted inference with structured JSON and bounded evidence context.
 
 ---
 
@@ -87,17 +87,18 @@ sequenceDiagram
     User->>API: POST /api/v1/query {query, collection_id}
     API->>Auth: Validate Token & Workspace Membership
     Auth-->>API: Authorized
-    API->>Ret: Search Hybrid (BM25 + Dense RRF)
+    API->>Ret: Search the authorized collection
     Ret-->>API: Top Candidates
     API->>Ret: Filter Relevant Candidates (Substantive Match)
     alt No Relevant Candidates
         API-->>User: Controlled Abstention (Insufficient Evidence)
     else Relevant Candidates Exist
-        API->>Groq: Synthesize Answer (Evidence Only)
-        Groq-->>API: Synthesized Claims & Citations
         API->>Gate: Evaluate Draft (Verbatim Verification & Binding)
         alt Citations Valid
-            Gate-->>API: VERIFIED_HISTORICAL_EXCERPTS
+            Gate-->>API: Verified Excerpts
+            API->>Groq: Synthesize claims from bounded verified excerpts
+            Groq-->>API: Candidate claims and chunk identifiers
+            API->>API: Resolve citations and check claim support
             API-->>User: Grounded Answer + Citations
         else Citation Verification Failed
             Gate-->>API: CONTROLLED_ABSTENTION / Fallback Excerpts
@@ -114,3 +115,30 @@ sequenceDiagram
 2. **Collection Isolation:** Ingestion indices and search queries operate strictly within a single `collection_id`. Cross-collection fusion is prohibited.
 3. **Guest Session Isolation:** Guest users receive a dedicated temporary workspace with strict TTL expiration and automatic resource cleanup.
 4. **Zero-Leakage Enforcement:** All queries and lookups require workspace authorization checks; unauthorized requests return HTTP 404.
+
+## Private document retention and cleanup
+
+Migration 0013 makes removing a database document or collection and recording its cleanup request one transaction. Archived collection IDs and deleted document IDs remain reserved. Workspace members can inspect a deletion at the workspace collection cleanup endpoint, including after the collection disappears from the catalog. The existing ingestion consumer retries physical cleanup. A running cleanup that loses its process becomes eligible for recovery after ten minutes.
+
+Deleting a private document discards the entire scoped history row when any claim cites the source, or the row lacks enough provenance to exclude a dependency. This removes the stored question, replay details, answer, and nested evidence together. Collection deletion clears that workspace collection's history. Guest termination revokes the token before cleanup. The protected PostgreSQL guest workspace shell and minimal lifecycle receipts remain for identity and recovery.
+
+Completion covers the managed source namespace and the indexed artifacts processed by the cleanup consumer. B2 credentials need version listing, object listing and version-specific deletion on those prefixes. Retained versions or unavailable permissions leave the operation retryable. Local filesystem mode requires a shared filesystem between the consumer and API for physical cleanup. Exported copies, external inference-provider records, backups and independent cache volumes have separate retention policies.
+
+## Retrieval and quality verification
+
+Use lexical retrieval on Render Free. Query tokenization preserves compound identifiers and normalizes Unicode. BM25 promotes exact document references, uses bounded title and heading weights, and considers quoted phrases. Collection, document and deletion filters apply before ranking. Optional hybrid uses the same lexical path and the existing BGE and RRF settings.
+
+Fixed-window chunks remain the default for scheduled uploads and existing collections. `ingest-manifest --structured-text` opts new manifest ingestion into layout-aware PDF extraction and page-local chunks with versioned identifiers. It can preserve visible table rows and clear two-column layouts. Compare isolated processed and index directories before promoting a rebuilt collection. This keeps published citations available during verification and permits recovery with the previous snapshot. Image-only pages carry a scan flag in layout-aware extraction and contribute no invented text. Tesseract language data and an independently measured per-page budget are prerequisites for a future worker-only OCR pilot. [PyMuPDF OCR](https://pymupdf.readthedocs.io/en/latest/ocr/index.html)
+
+Synthesis prefers distinct authorized sources for explicit comparisons, within the configured chunk cap and `MAX_SYNTHESIS_EVIDENCE_BYTES`. The byte budget bounds serialized evidence without loading a model tokenizer. Returned answers use the validated claim ledger. Deterministic checks cover citation identity, scope, page ordering, numeric units, concrete dates and identifiers. These checks provide mechanical validation and can reject demonstrated inconsistencies. Semantic support still requires a reviewed evaluation of the actual answer and its evidence.
+
+Run `python -m evaluation.phase3_quality` from the repository root with `PYTHONPATH=backend`, `APP_ENV=test`, `STORAGE_PROVIDER=local`, `SYNTHESIS_PROVIDER=mock`, `HF_HUB_OFFLINE=1` and the pinned BGE model in the local Hugging Face cache. Clear all database URLs. Use a fresh output path on each run. Add `RETRIEVAL_MODE=lexical_only` for the mock API run.
+
+```sh
+python -m evaluation.phase3_quality --mock-api --output /tmp/canonical.json
+python -m evaluation.phase3_quality --suite generalization --split development --output /tmp/development.json
+python -m evaluation.phase3_quality --suite generalization --split heldout --output /tmp/held-out.json
+python -m evaluation.phase3_quality --suite generalization --split heldout --structured --output /tmp/held-out-layout.json
+```
+
+Use `--no-metadata-ranking` to compare normalized lexical matching with exact-reference, title, heading and fallback-inflection scoring disabled. The pinned CISA and general collections use repository evidence labels. The development and held-out generalization cases use synthetic document labels. Recall counts covered labeled evidence units, precision uses the full requested result budget, and repeated evidence earns credit only once. Mock API results cover abstention behavior, citation metadata and overlap with evidence labels. Live Groq accuracy and semantic citation evaluation require a separately authorized account, an approved fixture corpus and reviewed expected answers.

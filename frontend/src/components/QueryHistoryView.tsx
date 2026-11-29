@@ -1,20 +1,28 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { fetchQueryHistory, fetchQueryHistoryDetail, fetchGuestHistory } from '../api/client';
 import type { QueryHistoryItem, QueryHistoryDetail } from '../types/history';
+import { ResearchText } from './ResearchText';
+import { useWorkspace } from '../context/WorkspaceContext';
+import { Icon } from './Icon';
 
 interface QueryHistoryViewProps {
+  workspaceId?: string | null;
   onReplayQuery: (queryText: string, collectionId: string) => void;
   onOpenAuthModal?: (mode: 'login' | 'signup') => void;
 }
 
+type HistoryItem = QueryHistoryItem & { guestAnswer?: string | null };
+
 export function QueryHistoryView({
+  workspaceId,
   onReplayQuery,
   onOpenAuthModal,
 }: QueryHistoryViewProps) {
   const { token, isAuthenticated, isGuest, guestToken } = useAuth();
+  const { workspaceCollections } = useWorkspace();
 
-  const [historyItems, setHistoryItems] = useState<QueryHistoryItem[]>([]);
+  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,15 +34,21 @@ export function QueryHistoryView({
   const [selectedDetail, setSelectedDetail] = useState<QueryHistoryDetail | null>(null);
   const [isDetailLoading, setIsDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const detailRequest = useRef<AbortController | null>(null);
+  const listRequest = useRef<AbortController | null>(null);
 
   const loadHistory = async () => {
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
     setIsLoading(true);
     setError(null);
 
     try {
       if (isGuest && guestToken) {
-        const res = await fetchGuestHistory(guestToken);
-        const mappedItems: QueryHistoryItem[] = res.items.map((item) => ({
+        const res = await fetchGuestHistory(guestToken, controller.signal);
+        if (controller.signal.aborted) return;
+        const mappedItems: HistoryItem[] = res.items.map((item) => ({
           id: item.id,
           workspace_id: 'guest',
           collection_id: item.collection_id,
@@ -44,33 +58,39 @@ export function QueryHistoryView({
           technical_validation_passed: true,
           created_at: item.created_at,
           answer_preview: item.answer_text ? item.answer_text.slice(0, 120) : null,
+          guestAnswer: item.answer_text,
           citation_count: item.citations_count,
         }));
         setHistoryItems(mappedItems);
         setTotalCount(res.total);
-      } else if (isAuthenticated && token) {
-        const res = await fetchQueryHistory(token, { limit: 50 });
-        setHistoryItems(res.items);
+      } else if (isAuthenticated && token && workspaceId) {
+        const res = await fetchQueryHistory(token, { limit: 50, workspaceId }, controller.signal);
+        if (controller.signal.aborted) return;
+        setHistoryItems(res.items.filter(item => item.workspace_id === workspaceId));
         setTotalCount(res.total);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load query history.');
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Failed to load query history.');
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    if ((isAuthenticated && token) || (isGuest && guestToken)) {
+    if ((isAuthenticated && token && workspaceId) || (isGuest && guestToken)) {
       loadHistory();
     } else {
       setHistoryItems([]);
       setTotalCount(0);
       setSelectedDetail(null);
     }
-  }, [isAuthenticated, token, isGuest, guestToken]);
+    return () => {
+      listRequest.current?.abort();
+      detailRequest.current?.abort();
+    };
+  }, [isAuthenticated, token, isGuest, guestToken, workspaceId]);
 
-  const handleInspectDetail = async (item: QueryHistoryItem) => {
+  const handleInspectDetail = async (item: HistoryItem) => {
     if (isGuest) {
       setSelectedDetail({
         id: item.id,
@@ -82,23 +102,26 @@ export function QueryHistoryView({
         technical_validation_passed: item.technical_validation_passed,
         created_at: item.created_at,
         query_options: {},
-        summary_narrative: item.answer_preview || null,
-        answer_text: item.answer_preview || null,
+        answer_text: item.guestAnswer || null,
         claim_citations: [],
       });
       return;
     }
 
-    if (!token) return;
+    if (!token || !workspaceId || item.workspace_id !== workspaceId) return;
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    setSelectedDetail(null);
     setIsDetailLoading(true);
     setDetailError(null);
     try {
-      const detail = await fetchQueryHistoryDetail(item.id, token);
-      setSelectedDetail(detail);
+      const detail = await fetchQueryHistoryDetail(item.id, token, controller.signal);
+      if (!controller.signal.aborted && detail.workspace_id === workspaceId) setSelectedDetail(detail);
     } catch (err) {
-      setDetailError(err instanceof Error ? err.message : 'Failed to load query record details.');
+      if (!controller.signal.aborted) setDetailError(err instanceof Error ? err.message : 'Failed to load query record details.');
     } finally {
-      setIsDetailLoading(false);
+      if (!controller.signal.aborted) setIsDetailLoading(false);
     }
   };
 
@@ -107,27 +130,23 @@ export function QueryHistoryView({
     const q = searchFilter.toLowerCase();
     return (
       item.query_text.toLowerCase().includes(q) ||
+      workspaceCollections.some(collection => collection.id === item.collection_id && collection.name.toLowerCase().includes(q)) ||
       item.collection_id.toLowerCase().includes(q) ||
       item.disposition.toLowerCase().includes(q)
     );
   });
 
   return (
-    <div className="space-y-8 animate-fadeIn">
+    <div className="management-view space-y-6">
       {/* Header section */}
       <section className="border-b border-slate-800/80 pb-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-950/80 border border-cyan-800/60 text-xs font-medium text-cyan-400 mb-2">
-              <span>📜</span>
-              <span>{isGuest ? 'Ephemeral Guest Query Ledger' : 'Audit & Research History Ledger'}</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              {isGuest ? 'Guest Query History' : 'Persistent Query History & Citations'}
+            <h1 className="page-heading">
+              {isGuest ? 'Guest research history' : 'Research history'}
             </h1>
             <p className="text-sm text-slate-300 mt-1 max-w-3xl leading-relaxed">
-              Review past inquiries, synthesis dispositions, verified citations, and evidence passages.
-              Re-run previous queries or inspect granular citation boundaries.
+              Reopen a saved answer or run its question again against the current collection.
             </p>
           </div>
 
@@ -137,8 +156,8 @@ export function QueryHistoryView({
               disabled={isLoading}
               className="px-3.5 py-1.5 bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg transition border border-slate-700 cursor-pointer flex items-center gap-1.5 self-start sm:self-auto shrink-0"
             >
-              <span className={isLoading ? 'animate-spin' : ''}>🔄</span>
-              <span>Refresh Ledger</span>
+              <Icon name="refresh" size={16} />
+              <span>Refresh history</span>
             </button>
           )}
         </div>
@@ -149,10 +168,10 @@ export function QueryHistoryView({
         <div className="rounded-xl border border-amber-800/80 bg-amber-950/40 p-4 space-y-1">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-            <span>Ephemeral History Ledger (24h TTL)</span>
+            <span>Temporary history</span>
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Your query history is scoped to this temporary session. Ending your session will purge all recorded queries.
+            Guest history is available only while this session is active.
           </p>
         </div>
       )}
@@ -196,13 +215,14 @@ export function QueryHistoryView({
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
             <div className="relative flex-1">
               <input
+                aria-label="Filter research history"
                 type="text"
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
                 placeholder="Filter by question, collection, or disposition..."
                 className="w-full px-3.5 py-2 pl-9 bg-slate-900/80 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none transition"
               />
-              <span className="absolute left-3 top-2.5 text-slate-500 text-xs">🔍</span>
+              <span className="absolute left-3 top-2.5 text-slate-500"><Icon name="search" size={15} /></span>
             </div>
             <span className="text-xs text-slate-400 shrink-0">
               {filteredItems.length} of {totalCount} records
@@ -233,13 +253,12 @@ export function QueryHistoryView({
             <div className="space-y-3">
               {filteredItems.map((item) => {
                 const isSelected = selectedDetail?.id === item.id;
-                const isAbstention = item.disposition.includes('abstention');
-                const isVerified = item.disposition.includes('verified');
+                const isAbstention = item.disposition.toLowerCase().includes('abstention');
+                const isVerified = item.disposition.toLowerCase().includes('verified');
 
                 return (
                   <div
                     key={item.id}
-                    onClick={() => handleInspectDetail(item)}
                     className={`p-4 rounded-xl border transition cursor-pointer flex flex-col justify-between gap-3 ${
                       isSelected
                         ? 'bg-slate-900 border-cyan-500/80 shadow-lg shadow-cyan-950/20'
@@ -272,8 +291,8 @@ export function QueryHistoryView({
                         </span>
                       </div>
 
-                      <h3 className="text-xs sm:text-sm font-semibold text-slate-100 leading-snug">
-                        {item.query_text}
+                      <h3 className="text-sm font-semibold text-slate-100 leading-snug">
+                        <button type="button" className="history-record" onClick={() => { void handleInspectDetail(item); }}>{item.query_text}</button>
                       </h3>
 
                       {item.answer_preview && (
@@ -329,9 +348,9 @@ export function QueryHistoryView({
               </div>
             ) : !selectedDetail ? (
               <div className="p-8 text-center text-xs text-slate-400 space-y-1">
-                <p className="font-semibold text-slate-300">No Record Selected</p>
+                <p className="font-semibold text-slate-300">Select a question</p>
                 <p className="text-slate-500">
-                  Click any query record on the left to inspect its complete verified evidence and citations.
+                  Open a question to read its saved answer and citation references.
                 </p>
               </div>
             ) : (
@@ -348,7 +367,7 @@ export function QueryHistoryView({
                 <div className="grid grid-cols-2 gap-3 text-slate-300">
                   <div className="bg-slate-950/50 p-2.5 rounded-lg border border-slate-800/80">
                     <span className="text-[10px] text-slate-500 uppercase block">Collection</span>
-                    <span className="font-mono text-cyan-400 font-semibold">{selectedDetail.collection_id}</span>
+                    <span className="font-semibold">{workspaceCollections.find(collection => collection.id === selectedDetail.collection_id)?.name || selectedDetail.collection_id}</span>
                   </div>
                   <div className="bg-slate-950/50 p-2.5 rounded-lg border border-slate-800/80">
                     <span className="text-[10px] text-slate-500 uppercase block">Disposition</span>
@@ -358,12 +377,21 @@ export function QueryHistoryView({
                   </div>
                 </div>
 
-                {/* Replay CTA */}
+                {(selectedDetail.answer_text || selectedDetail.summary_narrative) && <section className="history-answer">
+                  <h4>Saved answer</h4><ResearchText text={selectedDetail.answer_text || selectedDetail.summary_narrative || ''} />
+                </section>}
+                {selectedDetail.claim_citations.length > 0 && <section className="history-answer">
+                  <h4>Saved claim citations</h4>
+                  <ul>{selectedDetail.claim_citations.map((claim, index) =>
+                    typeof claim.claim_text === 'string' ? <li key={index}>{claim.claim_text}</li> : null)}</ul>
+                  <p>Run the question again to inspect current source excerpts.</p>
+                </section>}
                 <button
+                  disabled={isAuthenticated && !workspaceCollections.some(collection => collection.id === selectedDetail.collection_id)}
                   onClick={() => onReplayQuery(selectedDetail.query_text, selectedDetail.collection_id)}
                   className="w-full py-2 bg-gradient-to-r from-teal-500 to-cyan-600 hover:from-teal-400 hover:to-cyan-500 text-slate-950 font-bold rounded-xl transition shadow cursor-pointer flex items-center justify-center gap-1.5"
                 >
-                  <span>Re-execute in Ask AI</span>
+                  <span>Run question again</span>
                   <span>&rarr;</span>
                 </button>
               </div>

@@ -16,6 +16,7 @@ export type RegulatoryStatus =
   | 'ACTIVE_CURRENT';
 
 export interface ValidatedExcerptItem {
+  collection_id?: string | null;
   excerpt_id: string;
   source_chunk_id: string;
   document_id: string;
@@ -39,6 +40,7 @@ export type SynthesisStatus =
   | 'UNSUPPORTED_CLAIMS_REJECTED';
 
 export interface CitationProvenance {
+  collection_id?: string | null;
   source_chunk_id: string;
   document_id: string;
   circular_number: string | null;

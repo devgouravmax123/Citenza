@@ -37,8 +37,6 @@ import type {
 const rawBaseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
 export const API_BASE_URL: string = rawBaseUrl
   ? rawBaseUrl.replace(/\/+$/, '').replace(/\/api\/v1$/, '')
-  : typeof window !== 'undefined' && window.location?.hostname && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
-  ? 'https://sebi-circular-rag-assistant.onrender.com'
   : 'http://127.0.0.1:8000';
 
 const DEFAULT_TIMEOUT_MS = 35000;
@@ -83,7 +81,7 @@ async function parseErrorResponse(response: Response, defaultMessage: string): P
 /**
  * Executes health probe against GET /health.
  */
-export async function probeHealth(timeoutMs: number = 5000): Promise<{ ok: boolean; statusText?: string }> {
+export async function probeHealth(timeoutMs: number = 5000, signal?: AbortSignal): Promise<{ ok: boolean; statusText?: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -91,7 +89,7 @@ export async function probeHealth(timeoutMs: number = 5000): Promise<{ ok: boole
     const res = await fetch(`${API_BASE_URL}/health`, {
       method: 'GET',
       headers: { Accept: 'application/json' },
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
     });
 
     clearTimeout(timer);
@@ -111,7 +109,7 @@ export async function probeHealth(timeoutMs: number = 5000): Promise<{ ok: boole
 // 1. Authentication APIs
 // ============================================================================
 
-export async function authSignup(credentials: SignupCredentials): Promise<AuthResponse> {
+export async function authSignup(credentials: SignupCredentials): Promise<User> {
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/signup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -181,6 +179,12 @@ export async function authLinkLegacy(password: string, token: string): Promise<U
 // 2. Workspace & Membership APIs
 // ============================================================================
 
+type WorkspacePayload = Workspace & { user_role?: Workspace['current_user_role'] };
+
+function workspaceFromResponse(payload: WorkspacePayload): Workspace {
+  return payload.user_role === undefined ? payload : { ...payload, current_user_role: payload.user_role };
+}
+
 export async function fetchWorkspaces(token: string): Promise<Workspace[]> {
   const response = await fetch(`${API_BASE_URL}/api/v1/workspaces`, {
     method: 'GET',
@@ -191,11 +195,8 @@ export async function fetchWorkspaces(token: string): Promise<Workspace[]> {
     throw await parseErrorResponse(response, 'Failed to fetch workspaces.');
   }
 
-  const data = await response.json();
-  if (Array.isArray(data)) {
-    return data;
-  }
-  return data?.workspaces || [];
+  const data: WorkspacePayload[] | { workspaces?: WorkspacePayload[] } | null = await response.json();
+  return (Array.isArray(data) ? data : data?.workspaces ?? []).map(workspaceFromResponse);
 }
 
 export async function createWorkspace(input: WorkspaceCreateInput, token: string): Promise<Workspace> {
@@ -209,7 +210,7 @@ export async function createWorkspace(input: WorkspaceCreateInput, token: string
     throw await parseErrorResponse(response, 'Failed to create workspace.');
   }
 
-  return response.json();
+  return workspaceFromResponse(await response.json());
 }
 
 export async function fetchWorkspaceMembers(workspaceId: string, token: string): Promise<WorkspaceMember[]> {
@@ -269,7 +270,7 @@ export async function removeWorkspaceMember(
 /**
  * Fetches publicly queryable collections from GET /api/v1/collections.
  */
-export async function fetchCollections(timeoutMs: number = 5000): Promise<CollectionSummary[]> {
+export async function fetchCollections(timeoutMs: number = 5000, signal?: AbortSignal): Promise<CollectionSummary[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -277,7 +278,7 @@ export async function fetchCollections(timeoutMs: number = 5000): Promise<Collec
     const res = await fetch(`${API_BASE_URL}/api/v1/collections`, {
       method: 'GET',
       headers: { Accept: 'application/json' },
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
     });
 
     clearTimeout(timer);
@@ -466,25 +467,96 @@ export function getDocumentDownloadUrl(
   collectionId: string,
   documentId: string
 ): string {
-  return `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}/documents/${documentId}/download`;
+  return `${API_BASE_URL}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/collections/${encodeURIComponent(collectionId)}/documents/${encodeURIComponent(documentId)}/download`;
+}
+
+export async function updateCollectionMetadata(
+  collectionId: string,
+  metadata: { name: string; description: string },
+  token: string,
+): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/collections/${encodeURIComponent(collectionId)}`, {
+    method: 'PATCH',
+    headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify(metadata),
+  });
+  if (!response.ok) throw await parseErrorResponse(response, 'Unable to update this collection.');
 }
 
 export async function downloadCollectionDocumentBlob(
   workspaceId: string,
   collectionId: string,
   documentId: string,
-  token: string
+  token: string,
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const url = getDocumentDownloadUrl(workspaceId, collectionId, documentId);
   const response = await fetch(url, {
     method: 'GET',
     headers: buildHeaders(token),
+    cache: 'no-store',
+    signal,
   });
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
     throw new Error(errorBody.detail || `Download failed with HTTP ${response.status}`);
   }
   return await response.blob();
+}
+
+/**
+ * Permanently deletes a document from an authorized collection.
+ */
+export async function fetchCleanupStatus(workspace: string, collection: string, document: string | undefined, token: string): Promise<string> {
+  const url = new URL(`${API_BASE_URL}/api/v1/workspaces/${workspace}/collections/${collection}/cleanup`);
+  if (document) url.searchParams.set('document_id', document);
+  const response = await fetch(url, { headers: buildHeaders(token) });
+  if (!response.ok) throw await parseErrorResponse(response, 'Cleanup status unavailable.');
+  return (await response.json()).state;
+}
+
+export async function deleteCollectionDocument(
+  workspaceId: string,
+  collectionId: string,
+  documentId: string,
+  token: string
+): Promise<{ status: string; document_id: string; remaining_documents: number; message: string }> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}/documents/${documentId}`,
+    {
+      method: 'DELETE',
+      headers: buildHeaders(token),
+    }
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response, 'Failed to delete document.');
+  }
+
+  return response.json();
+}
+
+/**
+ * Permanently deletes a collection and all its associated documents, indexes, and jobs.
+ */
+export async function deleteWorkspaceCollection(
+  workspaceId: string,
+  collectionId: string,
+  token: string
+): Promise<{ status: string; collection_id: string; message: string }> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}`,
+    {
+      method: 'DELETE',
+      headers: buildHeaders(token),
+    }
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response, 'Failed to delete collection.');
+  }
+
+  return response.json();
 }
 
 // ============================================================================
@@ -494,7 +566,8 @@ export async function downloadCollectionDocumentBlob(
 export async function queryDocuments(
   request: QueryRequest,
   token?: string | null,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  signal?: AbortSignal
 ): Promise<QueryResponse> {
   const normalizedQuery = request.query.trim();
 
@@ -529,7 +602,7 @@ export async function queryDocuments(
       method: 'POST',
       headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
     });
 
     clearTimeout(timer);
@@ -613,7 +686,8 @@ export async function fetchQueryHistory(
     offset?: number;
     workspaceId?: string | null;
     collectionId?: string | null;
-  } = {}
+  } = {},
+  signal?: AbortSignal
 ): Promise<QueryHistoryListResponse> {
   const params = new URLSearchParams();
   if (options.limit !== undefined) params.set('limit', String(options.limit));
@@ -625,6 +699,8 @@ export async function fetchQueryHistory(
   const response = await fetch(url, {
     method: 'GET',
     headers: buildHeaders(token),
+    cache: 'no-store',
+    signal,
   });
 
   if (!response.ok) {
@@ -636,11 +712,14 @@ export async function fetchQueryHistory(
 
 export async function fetchQueryHistoryDetail(
   historyId: string,
-  token: string
+  token: string,
+  signal?: AbortSignal,
 ): Promise<QueryHistoryDetail> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/query-history/${historyId}`, {
+  const response = await fetch(`${API_BASE_URL}/api/v1/query-history/${encodeURIComponent(historyId)}`, {
     method: 'GET',
     headers: buildHeaders(token),
+    cache: 'no-store',
+    signal,
   });
 
   if (!response.ok) {
@@ -779,10 +858,12 @@ export async function fetchGuestJobs(token: string): Promise<GuestJob[]> {
   return response.json();
 }
 
-export async function fetchGuestHistory(token: string): Promise<{ items: GuestHistoryRecord[]; total: number }> {
+export async function fetchGuestHistory(token: string, signal?: AbortSignal): Promise<{ items: GuestHistoryRecord[]; total: number }> {
   const response = await fetch(`${API_BASE_URL}/api/v1/guest/history`, {
     method: 'GET',
     headers: buildHeaders(token),
+    cache: 'no-store',
+    signal,
   });
 
   if (!response.ok) {

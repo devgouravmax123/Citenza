@@ -50,32 +50,19 @@ test('1. LandingPage: renders neutral branding, headline, and Sign In / Sign Up 
 
   // Citenza product identity
   assert.match(html, /Citenza/);
-  assert.match(html, /Your documents\. Verified answers\./);
-  assert.match(html, /Turn your documents/);
-  assert.match(html, /reliable answers\./);
-  assert.match(html, /Upload documents, organize your knowledge, and ask questions with answers grounded in your sources\./);
+  assert.match(html, /Document-grounded research/);
+  assert.match(html, /Research you can/);
+  assert.match(html, /Organize PDFs into collections/);
 
   // 3 Primary Entry CTAs
   assert.match(html, /Sign In/);
   assert.match(html, /Sign Up/);
   assert.match(html, /Continue as Guest/);
 
-  // Benefit Cards
-  assert.match(html, /Citation Grounding/);
-  assert.match(html, /Controlled Abstention/);
-  assert.match(html, /Ephemeral Guest Mode/);
-  assert.match(html, /Persistent Workspaces/);
-
-  // How it works 3 steps
-  assert.match(html, /Create or Select Collection/);
-  assert.match(html, /Upload PDFs/);
-  assert.match(html, /Ask &amp; Verify/);
-
-  // Domains
-  assert.match(html, /Financial Reports/);
-  assert.match(html, /Legal Contracts/);
-  assert.match(html, /Engineering Specs/);
-  assert.match(html, /Regulatory Policies/);
+  assert.match(html, /Research across sources/);
+  assert.match(html, /Inspect the evidence/);
+  assert.match(html, /Temporary guest access with upload and query limits/);
+  assert.doesNotMatch(html, /Research example|Sample document|Operations handbook/);
 
   // Must NOT show internal dashboard tables or public collections automatically
   assert.doesNotMatch(html, /Active Workspace/);
@@ -223,13 +210,13 @@ test('2. Guest API Client: initiate, status, terminate, collections, upload, and
 // ----------------------------------------------------------------------------
 // Test 3: SessionSettingsView renders quotas and deletion controls in Guest Mode
 // ----------------------------------------------------------------------------
-test('3. SessionSettingsView: renders quotas, time remaining, and purge action in Guest Mode', () => {
+test('3. SessionSettingsView: shows guest quotas, expiry and the cleanup action', () => {
   const html = renderWithProviders(React.createElement(SessionSettingsView, {}));
 
   // Guest Mode Ephemeral notice
-  assert.match(html, /Ephemeral Sandbox \(24-Hour TTL\)/);
+  assert.match(html, /Temporary guest access/);
   assert.match(html, /Guest Session &amp; Data Deletion/);
-  assert.match(html, /Time Remaining Before Automatic Purge/);
+  assert.match(html, /Time remaining before access ends/);
 
   // Quotas meters
   assert.match(html, /Collections/);
@@ -242,8 +229,8 @@ test('3. SessionSettingsView: renders quotas, time remaining, and purge action i
   assert.match(html, /All documents, metadata, indexes, and queries generated during this guest session are kept in an isolated temporary partition\./);
 
   // Purge Action
-  assert.match(html, /End Session &amp; Purge Data/);
-  assert.match(html, /Want to retain your documents and research permanently\?/);
+  assert.match(html, /End guest session/);
+  assert.match(html, /Upload your documents again in your new workspace/);
 });
 
 // ----------------------------------------------------------------------------
@@ -254,10 +241,9 @@ test('4. CollectionsView: renders Free-Tier Ingestion Reality Guard and accurate
     onNavigateToResearch: () => {},
   }));
 
-  // Ingestion Reality Guard Notice
-  assert.match(html, /Asynchronous Ingestion Pipeline Notice/);
-  assert.match(html, /Upload received\. Document is queued for ingestion\. On the free tier, background indexing requires worker execution\./);
-  assert.match(html, /Snapshot Readiness Rule:/);
-  assert.match(html, /Pre-indexed collections remain active and ready to query immediately\./);
+  assert.match(html, /Publishing schedule/);
+  assert.match(html, /queued for background indexing/);
+  assert.match(html, /worker normally runs every four hours/);
+  assert.match(html, /Search becomes available when the worker publishes the index/);
 });
 

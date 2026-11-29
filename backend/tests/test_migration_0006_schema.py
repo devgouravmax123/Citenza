@@ -107,15 +107,14 @@ def test_migration_0006_tables_and_seeds_exist(db_engine):
 
 
 def test_document_and_job_backfill_integrity(db_engine):
-    """Asserts that all documents and jobs have valid workspace/collection assignments with zero NULLs or unexpected values."""
+    """Verify every document and job belongs to a registered collection in its own workspace."""
     with db_engine.connect() as conn:
         # NULL-safe query verifying no documents have invalid or unexpected assignments
         unexpected_docs = conn.execute(
             text("""
-                SELECT count(*) FROM public.regulatory_documents
-                WHERE workspace_id IS NULL 
-                   OR collection_id IS NULL
-                   OR collection_id NOT IN ('sebi_cscrf', 'cisa_playbooks', 'demo_finops', 'general_synthetic');
+                SELECT count(*) FROM public.regulatory_documents d
+                LEFT JOIN public.collections c ON c.id = d.collection_id AND c.workspace_id = d.workspace_id
+                WHERE c.id IS NULL;
             """)
         ).scalar()
         assert unexpected_docs == 0
@@ -123,17 +122,24 @@ def test_document_and_job_backfill_integrity(db_engine):
         # Ingestion jobs audit
         unexpected_jobs = conn.execute(
             text("""
-                SELECT count(*) FROM public.ingestion_jobs
-                WHERE workspace_id IS NULL 
-                   OR collection_id IS NULL
-                   OR collection_id NOT IN ('sebi_cscrf', 'system_legacy_jobs', 'cisa_playbooks', 'demo_finops', 'general_synthetic');
+                SELECT count(*) FROM public.ingestion_jobs j
+                LEFT JOIN public.collections c ON c.id = j.collection_id AND c.workspace_id = j.workspace_id
+                LEFT JOIN public.regulatory_documents d ON d.id = j.document_id
+                    AND d.collection_id = j.collection_id AND d.workspace_id = j.workspace_id
+                WHERE c.id IS NULL OR (j.document_id IS NOT NULL AND d.id IS NULL);
             """)
         ).scalar()
         assert unexpected_jobs == 0
 
-        # Verify that jobs with NULL document_id are mapped to system_legacy_jobs
+        # The legacy backfill quarantined unlinked system jobs. Private collections
+        # can register new URL jobs before a document ID is assigned.
         null_doc_jobs = conn.execute(
-            text("SELECT count(*) FROM public.ingestion_jobs WHERE document_id IS NULL AND collection_id != 'system_legacy_jobs'")
+            text("""
+                SELECT count(*) FROM public.ingestion_jobs
+                WHERE document_id IS NULL AND workspace_id = :system_workspace
+                    AND collection_id != 'system_legacy_jobs'
+            """),
+            {"system_workspace": SYSTEM_WORKSPACE_ID},
         ).scalar()
         assert null_doc_jobs == 0
 
@@ -318,7 +324,8 @@ def test_system_entities_immutability(db_engine):
                 conn.execute(
                     text("DELETE FROM public.collections WHERE id = 'sebi_cscrf'")
                 )
-            assert "CANNOT_DELETE_SYSTEM_COLLECTION" in str(exc_info.value)
+            assert "protected collection" in str(exc_info.value)
+            assert exc_info.value.orig.sqlstate == "P0001"
         finally:
             trans.rollback()
 
@@ -335,7 +342,7 @@ def test_job_document_bidirectional_consistency(db_engine):
             conn.execute(
                 text("""
                     INSERT INTO public.regulatory_documents (id, domain_id, title, workspace_id, collection_id)
-                    VALUES (:id, 'SEBI_CSCRF', 'Consistency Doc', :ws, 'sebi_cscrf')
+                    VALUES (:id, NULL, 'Consistency Doc', :ws, 'sebi_cscrf')
                 """),
                 {"id": doc_id, "ws": SYSTEM_WORKSPACE_ID}
             )
@@ -358,7 +365,7 @@ def test_job_document_bidirectional_consistency(db_engine):
             conn.execute(
                 text("""
                     INSERT INTO public.regulatory_documents (id, domain_id, title, workspace_id, collection_id)
-                    VALUES (:id, 'SEBI_CSCRF', 'Consistency Doc 2', :ws, 'sebi_cscrf')
+                    VALUES (:id, NULL, 'Consistency Doc 2', :ws, 'sebi_cscrf')
                 """),
                 {"id": doc_id, "ws": SYSTEM_WORKSPACE_ID}
             )

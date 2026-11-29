@@ -487,11 +487,12 @@ def test_e2e_supported_question_synthesis_flow():
 
 def test_e2e_unsupported_question_synthesis_flow():
     """
-    Full pipeline test: User asks 'what internship is about' over an admit card.
-    Groq abstains with empty answer string.
-    Result must be ABSTAINED (Controlled Abstention), NOT PROVIDER_FAILED or 'invalid output'.
+    An empty provider abstention for an unrelated question remains a controlled abstention.
     """
+    calls = []
+
     def mock_abstain_handler(request: httpx.Request):
+        calls.append(request)
         return httpx.Response(200, json={
             "choices": [
                 {
@@ -540,9 +541,8 @@ def test_e2e_unsupported_question_synthesis_flow():
         policy_type="general_static",
     )
 
-    # Must be ABSTAINED, NOT PROVIDER_FAILED
     assert result.status == SynthesisStatus.ABSTAINED
-    assert result.status != SynthesisStatus.PROVIDER_FAILED
-    assert "Controlled Abstention" in result.answer
-    assert "examination admit card" in result.answer
+    assert result.answer == "Controlled Abstention: The supplied evidence was insufficient."
+    assert result.claims == []
+    assert len(calls) == 1
     assert result.failure_reason is None

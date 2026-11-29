@@ -42,6 +42,7 @@ logger = logging.getLogger("ingestion_worker_daemon")
 
 def get_repository_factory() -> StorageRepositoryFactory:
     settings = get_settings(force_reload=True)
+    settings.validate_worker_runtime()
 
     # If worker_database_url is configured, use it directly with dedicated connection settings
     if settings.is_worker_database_enabled and settings.worker_database_url:
@@ -98,7 +99,11 @@ def run_worker_daemon(
     )
 
     # Attach signal handlers for graceful termination
+    terminating = False
+
     def handle_signal(sig, frame):
+        nonlocal terminating
+        terminating = True
         sig_name = signal.Signals(sig).name
         logger.info(f"Received termination signal {sig_name}. Initiating graceful worker shutdown...")
         worker.stop()
@@ -118,6 +123,9 @@ def run_worker_daemon(
 
     processed = 0
     try:
+        if settings.deployment_profile == "scheduled-worker":
+            with factory.session_factory() as session:
+                verify_worker_role(session)
         # Perform startup cleanup of abandoned orphaned staging files older than 1 hour
         cleaned_orphans = worker.cleanup_orphan_staging_files(max_age_seconds=3600.0)
         if cleaned_orphans > 0:
@@ -128,6 +136,10 @@ def run_worker_daemon(
             exit_when_idle=exit_when_idle,
             timeout_seconds=timeout_seconds,
         )
+        if settings.deployment_profile == "scheduled-worker" and not terminating:
+            from app.services.operations import record_consumer_success
+            with factory.session_factory.begin() as session:
+                record_consumer_success(session, processed)
         logger.info(f"Worker loop stopped gracefully. Processed {processed} total job(s).")
         return 0
     except Exception as loop_err:
@@ -144,8 +156,40 @@ def run_worker_daemon(
                 logger.warning(f"Error while disposing worker database engine: {disp_err}")
 
 
+def verify_worker_role(session):
+    from sqlalchemy import text
+    if not session.scalar(text("""
+        SELECT current_user = 'sebi_worker'
+            AND pg_has_role(current_user, 'ingestion_worker_role', 'usage')
+            AND NOT has_table_privilege(current_user, 'public.ingestion_jobs', 'DELETE')
+    """)):
+        raise RuntimeError("Worker database privileges are incompatible with the scheduled profile.")
+
+
+def check_work() -> int:
+    """Exit 10 for due work, 0 for idle, and 1 for configuration or database failure."""
+    from app.services.operations import queue_status, record_consumer_success
+    factory = None
+    try:
+        factory = get_repository_factory()
+        with factory.session_factory.begin() as session:
+            verify_worker_role(session)
+            state = queue_status(session)
+            if any(state[key] for key in ("due_jobs", "stale_jobs", "due_erasure", "due_upload_reconciliation")):
+                return 10
+            record_consumer_success(session, 0)
+        return 0
+    except Exception:
+        logger.error("Scheduled consumer could not check its durable queue.")
+        return 1
+    finally:
+        if factory is not None and hasattr(factory, "engine"):
+            factory.engine.dispose()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Standalone background ingestion worker daemon.")
+    parser.add_argument("--check-work", action="store_true", help="Check the durable queue before installing ML dependencies.")
     parser.add_argument("--poll-interval", type=float, default=2.0, help="Polling interval in seconds (default: 2.0).")
     parser.add_argument("--lease-timeout", type=float, default=60.0, help="Lease timeout in seconds (default: 60.0).")
     parser.add_argument("--stale-recovery-interval", type=float, default=30.0, help="Stale recovery check interval in seconds (default: 30.0).")
@@ -154,6 +198,8 @@ def main() -> int:
     parser.add_argument("--timeout-seconds", type=float, default=None, help="Stop after maximum wall-clock seconds.")
     parser.add_argument("--worker-id", type=str, default=None, help="Explicit worker ID identifier.")
     args = parser.parse_args()
+    if args.check_work:
+        return check_work()
 
     return run_worker_daemon(
         poll_interval=args.poll_interval,

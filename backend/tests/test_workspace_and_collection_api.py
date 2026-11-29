@@ -20,7 +20,7 @@ from sqlalchemy.orm import sessionmaker
 from app.main import app
 from app.models.auth import UserModel, WorkspaceModel, WorkspaceMembershipModel
 from app.models.collection import CollectionModel
-from app.api.deps import get_db_session
+from app.api.deps import get_db_session, get_db_session_optional
 
 from tests.db_test_guard import get_approved_test_db_url
 
@@ -64,9 +64,11 @@ def client(db_session):
             pass
 
     app.dependency_overrides[get_db_session] = _override_get_db_session
+    app.dependency_overrides[get_db_session_optional] = _override_get_db_session
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.pop(get_db_session, None)
+    app.dependency_overrides.pop(get_db_session_optional, None)
 
 
 def _create_user_and_token(client, email_prefix="user"):

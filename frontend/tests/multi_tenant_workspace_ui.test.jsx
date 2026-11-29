@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
 
 import { AuthModal } from '../src/components/AuthModal.tsx';
 import { WorkspaceSelector } from '../src/components/WorkspaceSelector.tsx';
@@ -9,6 +10,7 @@ import { WorkspaceManageModal } from '../src/components/WorkspaceManageModal.tsx
 import { QueryHistoryDrawer } from '../src/components/QueryHistoryDrawer.tsx';
 import {
   authGetMe,
+  authSignup,
   queryRegulatoryAssistant,
   fetchWorkspaces,
   createWorkspace,
@@ -16,6 +18,9 @@ import {
   createWorkspaceCollection,
   fetchQueryHistory,
   fetchQueryHistoryDetail,
+  deleteCollectionDocument,
+  deleteWorkspaceCollection,
+  updateCollectionMetadata,
 } from '../src/api/client.ts';
 
 // Helper to mock global fetch
@@ -139,7 +144,7 @@ test('4. Auth API: 401 Unauthorized raises error on invalid token', async () => 
 // ----------------------------------------------------------------------------
 // Test 5: Workspace listing and creation
 // ----------------------------------------------------------------------------
-test('5. Workspace API: fetchWorkspaces and createWorkspace', async () => {
+test('5. Workspace API: listing and creation normalize the server membership role', async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = createMockFetch((url, options) => {
     if (options.method === 'GET') {
@@ -153,7 +158,7 @@ test('5. Workspace API: fetchWorkspaces and createWorkspace', async () => {
               name: 'Compliance Workspace',
               slug: 'compliance-ws',
               is_system: false,
-              current_user_role: 'owner',
+              user_role: 'admin',
               created_at: '2026-11-01T00:00:00Z',
               updated_at: '2026-11-01T00:00:00Z',
             },
@@ -172,7 +177,7 @@ test('5. Workspace API: fetchWorkspaces and createWorkspace', async () => {
           name: body.name,
           slug: body.slug,
           is_system: false,
-          current_user_role: 'owner',
+          user_role: 'owner',
           created_at: '2026-11-01T00:00:00Z',
           updated_at: '2026-11-01T00:00:00Z',
         },
@@ -184,6 +189,7 @@ test('5. Workspace API: fetchWorkspaces and createWorkspace', async () => {
     const list = await fetchWorkspaces('test-token');
     assert.equal(list.length, 1);
     assert.equal(list[0].name, 'Compliance Workspace');
+    assert.equal(list[0].current_user_role, 'admin');
 
     const created = await createWorkspace(
       { name: 'New Team WS', slug: 'new-team-ws', description: 'Testing' },
@@ -191,6 +197,22 @@ test('5. Workspace API: fetchWorkspaces and createWorkspace', async () => {
     );
     assert.equal(created.id, 'ws-222');
     assert.equal(created.name, 'New Team WS');
+    assert.equal(created.current_user_role, 'owner');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Legacy signup accepts the created user response without assuming a session token', async () => {
+  const originalFetch = globalThis.fetch;
+  const user = { id: 'new-user', email: 'signup@fixture.test', is_active: true };
+  globalThis.fetch = createMockFetch((url, options) => {
+    assert.match(url, /\/api\/v1\/auth\/signup$/);
+    assert.equal(options.method, 'POST');
+    return { status: 201, data: user };
+  });
+  try {
+    assert.deepEqual(await authSignup({ email: user.email, password: 'FixturePassword1!' }), user);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -886,7 +908,7 @@ test('21. WorkspaceManageModal: Documents & Ingestion tab renders upload and pip
   // Verify Documents tab and controls
   assert.match(modalSource, /Documents & Ingestion/, 'Renders Documents & Ingestion tab');
   assert.match(modalSource, /Upload Document \(PDF\)/, 'Renders PDF upload heading');
-  assert.match(modalSource, /PDF format only • Maximum 30MB/, 'Shows 30MB file size boundary');
+  assert.match(modalSource, /PDF · 10 MiB maximum on the free profile/, 'Displays the hosted profile upload limit');
   assert.match(modalSource, /Ingestion Pipeline Jobs/, 'Renders Ingestion Pipeline Jobs section');
   assert.match(modalSource, /Collection Documents/, 'Renders Collection Documents section');
   assert.match(modalSource, /renderJobStatusBadge/, 'Includes job status badge renderer');
@@ -897,7 +919,7 @@ test('21. WorkspaceManageModal: Documents & Ingestion tab renders upload and pip
 // ----------------------------------------------------------------------------
 // Test 22: QueryForm Private Collection Readiness Advisory
 // ----------------------------------------------------------------------------
-test('22. QueryForm: displays private collection snapshot readiness guidance', async () => {
+test('22. QueryForm: shows a scoped recovery action when the private catalog fails', async () => {
   const React = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { QueryForm } = await import('../src/components/QueryForm');
@@ -924,20 +946,23 @@ test('22. QueryForm: displays private collection snapshot readiness guidance', a
       onSubmit: () => {},
       collections,
       selectedCollectionId: 'private_guidelines',
+      collectionsError: 'The workspace catalog is unavailable.',
+      onRetryCollections: () => {},
     })
   );
 
   assert.match(
     markup,
-    /Ensure documents have completed ingestion and snapshot publication before querying/,
-    'Renders private collection snapshot readiness advisory'
+    /role="status">The workspace catalog is unavailable\./,
+    'Announces a private catalog error'
   );
+  assert.match(markup, /Retry catalog/);
 });
 
 // ----------------------------------------------------------------------------
 // Test 23: WorkspaceManageModal & AuthModal Responsive Viewport & Overflow Safety
 // ----------------------------------------------------------------------------
-test('23. WorkspaceManageModal & AuthModal: responsive viewport bounds and no overflow clipping', () => {
+test('23. WorkspaceManageModal & AuthModal: named native dialogs with responsive viewport styles', () => {
   const sampleWorkspace = {
     id: 'ws-test-1',
     name: 'Research Workspace',
@@ -959,21 +984,7 @@ test('23. WorkspaceManageModal & AuthModal: responsive viewport bounds and no ov
     })
   );
 
-  // 1. Overlay container must be a fixed full-screen centered overlay with safe padding and NO nested scrollbar
-  assert.match(wsModalHtml, /fixed inset-0 z-50 (grid place-items-center|flex items-center justify-center)/, 'Overlay uses fixed full-screen centered layout');
-  assert.match(wsModalHtml, /p-3 sm:p-4 md:p-6/, 'Overlay provides safe viewport padding on all sides');
-
-  // 2. Modal shell must clamp to dynamic dvh and use overflow-hidden frame
-  assert.match(wsModalHtml, /max-h-\[calc\(100dvh-1\.5rem\)\] sm:max-h-\[calc\(100dvh-3rem\)\]/, 'Modal shell bounds height to dynamic viewport');
-  assert.match(wsModalHtml, /overflow-hidden/, 'Modal shell uses overflow-hidden to prevent duplicate scrollbars');
-
-  // 3. Pinned non-shrinking header and single scrollable content region
-  assert.match(wsModalHtml, /shrink-0/, 'Modal header is pinned and cannot shrink');
-  assert.match(wsModalHtml, /flex-1 min-h-0 overflow-y-auto/, 'Form body is the single designated scrollable region');
-
-  // 4. Accessibility attributes
-  assert.match(wsModalHtml, /role="dialog"/, 'Has role="dialog"');
-  assert.match(wsModalHtml, /aria-modal="true"/, 'Has aria-modal="true"');
+  assert.match(wsModalHtml, /<dialog class="auth-dialog workspace-dialog"/);
   assert.match(wsModalHtml, /aria-labelledby="workspace-modal-title"/, 'Has aria-labelledby');
 
   // 5. Create Workspace form elements
@@ -982,7 +993,6 @@ test('23. WorkspaceManageModal & AuthModal: responsive viewport bounds and no ov
   assert.match(wsModalHtml, /Slug \(URL identifier, optional\)/, 'Renders Slug label');
   assert.match(wsModalHtml, /Description \(Optional\)/, 'Renders Description label');
   assert.match(wsModalHtml, /Create Workspace/, 'Renders Create Workspace submit button');
-  assert.match(wsModalHtml, /w-full sm:w-auto sm:self-end/, 'Submit button has responsive width classes');
 
   // 6. AuthModal responsive viewport structure
   const authModalHtml = renderToStaticMarkup(
@@ -992,10 +1002,30 @@ test('23. WorkspaceManageModal & AuthModal: responsive viewport bounds and no ov
       defaultMode: 'login',
     })
   );
-  assert.match(authModalHtml, /fixed inset-0 z-50 (grid place-items-center|flex items-center justify-center)/, 'AuthModal overlay uses fixed full-screen centered layout');
-  assert.match(authModalHtml, /max-h-\[calc\(100dvh-1\.5rem\)\] sm:max-h-\[calc\(100dvh-2rem\)\]/, 'AuthModal shell uses 100dvh bounding');
-  assert.match(authModalHtml, /overflow-hidden/, 'AuthModal shell uses overflow-hidden');
-  assert.match(authModalHtml, /flex-1 min-h-0 overflow-y-auto/, 'AuthModal content is single scrollable region');
+  assert.match(authModalHtml, /<dialog class="auth-dialog" aria-labelledby="auth-modal-title"/);
+  const css = readFileSync('src/index.css', 'utf8');
+  assert.match(css, /\.auth-dialog\[open\][^\n]+max-height: calc\(100dvh - 28px\)[^\n]+overflow: auto/);
+});
+
+test('Collection editing uses the authenticated metadata endpoint and forwards access denials', async () => {
+  const originalFetch = globalThis.fetch;
+  let status = 200;
+  globalThis.fetch = createMockFetch((url, options) => {
+    assert.match(url, /\/api\/v1\/collections\/phase-four$/);
+    assert.equal(options.method, 'PATCH');
+    assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fixture-owner');
+    assert.equal(new Headers(options.headers).get('Content-Type'), 'application/json');
+    assert.deepEqual(JSON.parse(options.body), { name: 'Operations', description: '' });
+    return { ok: status === 200, status, data: status === 200 ? { name: 'Operations' } : { detail: 'Forbidden' } };
+  });
+  try {
+    const update = () => updateCollectionMetadata('phase-four', { name: 'Operations', description: '' }, 'fixture-owner');
+    await update();
+    status = 403;
+    await assert.rejects(update(), /Forbidden/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 // ----------------------------------------------------------------------------
@@ -1061,5 +1091,99 @@ test('24. Workspace & Collection API: safely unpacks raw array responses and env
     assert.equal(list[0].id, 'ws-envelope-1');
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+// ----------------------------------------------------------------------------
+// Test 25: Document Deletion API Client
+// ----------------------------------------------------------------------------
+test('25. Document Deletion API: deleteCollectionDocument sends DELETE request to proper endpoint', async () => {
+  const originalFetch = globalThis.fetch;
+  let interceptedUrl = '';
+  let interceptedMethod = '';
+  let interceptedAuth = '';
+
+  globalThis.fetch = createMockFetch((url, options) => {
+    interceptedUrl = url;
+    interceptedMethod = options.method;
+    interceptedAuth = options.headers?.['Authorization'];
+    return {
+      status: 200,
+      data: {
+        document_id: 'doc-del-123',
+        collection_id: 'research-papers',
+        workspace_id: 'ws-456',
+        deleted_at: '2026-11-17T12:00:00Z',
+        detail: 'Document successfully deleted.',
+      },
+    };
+  });
+
+  try {
+    const res = await deleteCollectionDocument('ws-456', 'research-papers', 'doc-del-123', 'mock-token');
+    assert.match(interceptedUrl, /\/api\/v1\/workspaces\/ws-456\/collections\/research-papers\/documents\/doc-del-123$/);
+    assert.equal(interceptedMethod, 'DELETE');
+    assert.equal(interceptedAuth, 'Bearer mock-token');
+    assert.equal(res.document_id, 'doc-del-123');
+    assert.equal(res.collection_id, 'research-papers');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+// ----------------------------------------------------------------------------
+// Test 26: Collection Deletion API Client
+// ----------------------------------------------------------------------------
+test('26. Collection Deletion API: deleteWorkspaceCollection sends DELETE request to proper endpoint', async () => {
+  const originalFetch = globalThis.fetch;
+  let interceptedUrl = '';
+  let interceptedMethod = '';
+  let interceptedAuth = '';
+
+  globalThis.fetch = createMockFetch((url, options) => {
+    interceptedUrl = url;
+    interceptedMethod = options.method;
+    interceptedAuth = options.headers?.['Authorization'];
+    return {
+      status: 200,
+      data: {
+        collection_id: 'col-target-to-delete',
+        workspace_id: 'ws-789',
+        deleted_documents_count: 3,
+        deleted_at: '2026-11-17T12:00:00Z',
+        detail: 'Collection successfully deleted.',
+      },
+    };
+  });
+
+  try {
+    const res = await deleteWorkspaceCollection('ws-789', 'col-target-to-delete', 'mock-token');
+    assert.match(interceptedUrl, /\/api\/v1\/workspaces\/ws-789\/collections\/col-target-to-delete$/);
+    assert.equal(interceptedMethod, 'DELETE');
+    assert.equal(interceptedAuth, 'Bearer mock-token');
+    assert.equal(res.collection_id, 'col-target-to-delete');
+    assert.equal(res.deleted_documents_count, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Aborting a context-bound research request cancels its fetch', async () => {
+  const controller = new AbortController();
+  const previousFetch = global.fetch;
+  let captured;
+  global.fetch = async (_url, options) => {
+    captured = options.signal;
+    return new Promise((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    });
+  };
+  try {
+    const pending = queryRegulatoryAssistant({query:'private question', collection_id:'fixture'}, null, 1000, controller.signal);
+    controller.abort();
+    await assert.rejects(pending);
+    assert.equal(captured.aborted, true);
+  } finally {
+    global.fetch = previousFetch;
   }
 });

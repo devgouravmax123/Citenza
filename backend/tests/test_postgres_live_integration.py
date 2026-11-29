@@ -15,6 +15,7 @@ these tests are safely SKIPPED with a descriptive, honest explanation rather tha
 """
 
 import os
+import json
 
 import uuid
 
@@ -73,6 +74,7 @@ from app.schemas.ingestion_job import (
 )
 
 from tests.db_test_guard import get_approved_test_db_url, redact_db_url
+from tests.test_corpus_importer import mock_corpus_dir
 
 def get_live_test_db_url() -> str:
 
@@ -164,6 +166,7 @@ class TestLivePostgresPgvectorIntegration:
         doc_repo = PostgresDocumentRepository(self.session_factory)
         doc = DocumentRecord(
             document_id="sebi_live_test",
+            collection_id="sebi_cscrf",
             circular_number="CIR/LIVE/01",
             title="Live Test Circular",
             department="ITD",
@@ -214,6 +217,7 @@ class TestLivePostgresPgvectorIntegration:
         # Seed document and chunks
         doc = DocumentRecord(
             document_id="sebi_vec_test",
+            collection_id="sebi_cscrf",
             circular_number="CIR/VEC/01",
             title="Vector Test Doc",
             department="ITD",
@@ -276,25 +280,53 @@ class TestLivePostgresPgvectorIntegration:
         assert len(chunks_scoped) == 2
         assert len(chunks_other) == 0
         assert len(chunks_global) == 2
-    def test_live_corpus_import_and_idempotency(self):
+    def test_live_corpus_import_and_idempotency(self, mock_corpus_dir):
 
+        processed_dir, indexes_dir = mock_corpus_dir
         importer = CorpusImporter(
             session_factory=self.session_factory,
-            processed_dir="data/processed",
-            indexes_dir="data/indexes",
+            processed_dir=processed_dir,
+            indexes_dir=indexes_dir,
         )
         stats1 = importer.import_corpus(dry_run=False)
-        assert stats1.documents_inserted == 6
-        assert stats1.chunks_inserted == 214
-        assert stats1.edges_inserted == 9
+        assert stats1.documents_inserted == 2
+        assert stats1.versions_inserted == 2
+        assert stats1.chunks_inserted == 3
+        assert stats1.edges_inserted == 1
+        assert stats1.embeddings_inserted == 3
+        assert stats1.errors == []
         # Repeat run -> strictly 0 new rows
         stats2 = importer.import_corpus(dry_run=False)
         assert stats2.documents_inserted == 0
-        assert stats2.documents_already_present == 6
+        assert stats2.documents_already_present == 2
+        assert stats2.versions_inserted == 0
+        assert stats2.versions_already_present == 2
         assert stats2.chunks_inserted == 0
-        assert stats2.chunks_already_present == 214
+        assert stats2.chunks_already_present == 3
         assert stats2.edges_inserted == 0
-        assert stats2.edges_already_present == 9
+        assert stats2.edges_already_present == 1
+        assert stats2.embeddings_inserted == 0
+        assert stats2.embeddings_already_present == 3
+        assert stats2.errors == []
+        with self.session_factory() as session:
+            docs = session.scalars(select(RegulatoryDocumentModel)).all()
+            assert {doc.id for doc in docs} == {"doc_test_1", "doc_test_2"}
+            assert {(doc.workspace_id, doc.collection_id) for doc in docs} == {
+                (uuid.UUID(int=0), "general_synthetic")
+            }
+            original_title = session.get(RegulatoryDocumentModel, "doc_test_1").title
+
+        doc_path = next(processed_dir.glob("**/doc_test_1/document.json"))
+        changed = json.loads(doc_path.read_text(encoding="utf-8"))
+        changed.update(collection_id="sebi_cscrf", title="Conflicting title")
+        doc_path.write_text(json.dumps(changed), encoding="utf-8")
+        rejected = importer.import_corpus(dry_run=False)
+        assert rejected.documents_failed == 1
+        assert len(rejected.errors) == 1
+        assert "Document ID is already assigned to another workspace or collection" in rejected.errors[0]
+        with self.session_factory() as session:
+            persisted = session.get(RegulatoryDocumentModel, "doc_test_1")
+            assert (persisted.collection_id, persisted.title) == ("general_synthetic", original_title)
     def test_live_ingestion_job_lifecycle_and_idempotency(self):
         doc_repo = PostgresDocumentRepository(self.session_factory)
         doc = DocumentRecord(
@@ -406,7 +438,7 @@ class TestLivePostgresPgvectorIntegration:
                 claim_token=old_token,
                 stage=ProcessingStage.PARSING,
             )
-    def test_live_worker_and_orchestrator_e2e_lifecycle(self):
+    def test_live_worker_and_orchestrator_e2e_lifecycle(self, tmp_path):
 
         """
         Verify IngestionOrchestrator and IngestionWorker against a live PostgreSQL database:
@@ -421,6 +453,7 @@ class TestLivePostgresPgvectorIntegration:
         from app.ingestion.orchestrator import IngestionOrchestrator, IngestionWorker
         from app.ingestion.downloader import SecurePDFDownloader
         from app.retrieval.dense_embedder import DenseEmbedder
+        from app.storage.local import LocalStorageAdapter
         factory = PostgresStorageRepositoryFactory(get_live_test_db_url())
         job_repo = factory.get_ingestion_job_repository()
         doc_repo = factory.get_document_repository()
@@ -446,11 +479,17 @@ class TestLivePostgresPgvectorIntegration:
                     arr[i, 0] = 1.0
                 return arr
         transport = httpx.MockTransport(lambda req: httpx.Response(200, content=pdf_bytes))
-        downloader = SecurePDFDownloader(allow_http_for_test=True, custom_transport=transport)
+        downloader = SecurePDFDownloader(
+            allow_http_for_test=True, staging_dir=tmp_path / "staging", custom_transport=transport
+        )
+        indexes_dir = tmp_path / "indexes"
         orchestrator = IngestionOrchestrator(
             repository_factory=factory,
             downloader=downloader,
             embedder=MockLiveEmbedder(),
+            indexes_dir=indexes_dir,
+            processed_dir=tmp_path / "processed",
+            storage_adapter=LocalStorageAdapter(tmp_path / "objects"),
         )
         worker = IngestionWorker(
             repository_factory=factory,
@@ -483,6 +522,8 @@ class TestLivePostgresPgvectorIntegration:
         assert persisted_doc is not None
         assert persisted_doc.document_id == "live_doc_2026_01"
         assert persisted_doc.sha256 == persisted_job.sha256
+        pointer = indexes_dir / persisted_doc.collection_id / "active_snapshot.json"
+        assert json.loads(pointer.read_text(encoding="utf-8"))["total_documents"] == 1
         chunks = chunk_repo.list_chunks_for_document("live_doc_2026_01")
         assert len(chunks) > 0
         assert "Live PostgreSQL" in chunks[0].text
@@ -497,7 +538,7 @@ class TestLivePostgresPgvectorIntegration:
         persisted_dup_job = job_repo.get_job(dup_job.id)
         assert persisted_dup_job.status == JobStatus.DUPLICATE
         assert persisted_dup_job.document_id in ("live_doc_2026_01", "live_doc_2026_02_duplicate")
-    def test_live_crash_recovery_after_persistence_and_lease_loss(self):
+    def test_live_crash_recovery_after_persistence_and_lease_loss(self, tmp_path):
 
         """
         Verify on live PostgreSQL:
@@ -532,15 +573,23 @@ class TestLivePostgresPgvectorIntegration:
                     arr[i, 0] = 1.0
                 return arr
         transport = httpx.MockTransport(lambda req: httpx.Response(200, content=pdf_bytes))
-        downloader = SecurePDFDownloader(allow_http_for_test=True, custom_transport=transport)
+        downloader = SecurePDFDownloader(
+            allow_http_for_test=True, staging_dir=tmp_path / "staging", custom_transport=transport
+        )
         orchestrator = IngestionOrchestrator(
             repository_factory=factory,
             downloader=downloader,
             embedder=MockLiveEmbedder(),
+            indexes_dir=tmp_path / "indexes",
+            processed_dir=tmp_path / "processed",
         )
         with self.session_factory() as session:
             with session.begin():
-                session.execute(text("INSERT INTO public.regulatory_documents (id, domain_id, title) VALUES ('live_crash_doc_01', 'SEBI_CSCRF', 'Crash Recovery Document') ON CONFLICT DO NOTHING;"))
+                session.execute(text("""
+                    INSERT INTO public.regulatory_documents (id, domain_id, title, collection_id)
+                    VALUES ('live_crash_doc_01', 'SEBI_CSCRF', 'Crash Recovery Document', 'sebi_cscrf')
+                    ON CONFLICT DO NOTHING
+                """))
 
         from app.persistence.worker_procedure_repo import PostgresWorkerProcedureRepository
         worker_proc_repo = PostgresWorkerProcedureRepository(session_factory=self.session_factory)

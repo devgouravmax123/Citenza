@@ -54,8 +54,8 @@ router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 def get_repository_factory(settings: Settings = Depends(get_settings)) -> StorageRepositoryFactory:
     """Dependency returning the active StorageRepositoryFactory (PostgreSQL or File)."""
     if settings.is_database_enabled and settings.database_url:
-        from app.persistence.postgres import PostgresStorageRepositoryFactory
-        return PostgresStorageRepositoryFactory(settings.database_url)
+        from app.persistence.postgres import get_api_repository_factory
+        return get_api_repository_factory(settings)
     return FileStorageRepositoryFactory(processed_dir=settings.processed_dir)
 
 
@@ -90,6 +90,22 @@ def verify_admin_key(
         )
 
     return x_admin_key
+
+
+@router.get("/operations")
+def operations_status(
+    _key: str = Depends(verify_admin_key),
+    settings: Settings = Depends(get_settings),
+):
+    if not settings.is_database_enabled:
+        raise HTTPException(503, "Operations status requires durable persistence.")
+    from app.persistence.postgres import get_api_repository_factory
+    from app.services.operations import queue_status
+    try:
+        with get_api_repository_factory(settings).session_factory() as session:
+            return queue_status(session)
+    except Exception:
+        raise HTTPException(503, "Operations status is unavailable.") from None
 
 
 from app.retrieval.publisher import IndexPublisher

@@ -249,6 +249,13 @@ class IngestionService:
                     page_count=len(pages),
                 )
 
+            if not chunks:
+                scan = any(page.extraction_quality == "scanned" for page in pages)
+                return IngestionResult(
+                    status="error", document_id=doc_id, sha256=sha256_hash, page_count=len(pages),
+                    message=("Image-only PDF requires OCR before ingestion." if scan else "PDF contains no extractable text."),
+                )
+
             # Resolve collection identity safely
             from app.schemas.document import resolve_collection_identity
             coll_id = resolve_collection_identity(doc_id, metadata_input.get("collection_id"))
