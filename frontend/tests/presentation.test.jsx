@@ -82,6 +82,17 @@ test('2. ResultsPanel: does not render direct answer card when answer_text is mi
   assert.doesNotMatch(htmlEmpty, /data-testid="direct-answer-text"/);
 });
 
+test('ResultsPanel explains why a queued document cannot answer yet', () => {
+  const html = renderToStaticMarkup(React.createElement(ResultsPanel, {
+    isLoading: false,
+    error: { status: 409, message: 'Documents in Research are queued for indexing.' },
+    response: null,
+  }));
+  assert.match(html, /Documents not ready/);
+  assert.match(html, /Documents in Research are queued for indexing/);
+  assert.doesNotMatch(html, /Insufficient evidence/);
+});
+
 test('3. ResultsPanel: displays distinct synthesis status labels accurately and without legal overclaims', () => {
   const testCases = [
     { status: 'FULLY_ANSWERED', expected: 'Answer with sources' },

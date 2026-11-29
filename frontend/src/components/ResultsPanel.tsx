@@ -42,14 +42,16 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
     <h2>Searching the collection</h2><p>Finding relevant passages and checking citations.</p></div></section>;
 
   if (error) {
+    const awaitingIndex = error.status === 409;
     const message = error.status === 429 ? 'The request limit was reached. Give it a moment before trying again.'
       : error.status === 503 ? 'The search index or answer service is temporarily unavailable.'
       : error.status === 401 ? 'Your session is no longer valid. Sign in or start a new guest session.'
       : error.status === 403 || error.status === 404 ? 'This collection is unavailable in the current workspace.'
+      : awaitingIndex ? error.message
       : error.status === 400 && /unpublished|no active published index snapshot/i.test(error.message) ? 'This collection has no published index yet. Check its ingestion status in Collections & Documents.'
       : error.status === 400 ? error.message : error.isNetworkError ? 'The request could not reach Citenza. Check your connection or retry when the service is ready.'
       : error.status ? 'Citenza could not complete this request.' : error.message;
-    return <div role="alert" className="state-panel error-state"><div><h2>Question not completed</h2><p>{message}</p></div>
+    return <div role="alert" className="state-panel error-state"><div><h2>{awaitingIndex ? 'Documents not ready' : 'Question not completed'}</h2><p>{message}</p></div>
       {onRetry && ![401, 403, 404].includes(error.status ?? 0) && <button className="button button-outlined" type="button" onClick={onRetry}>Retry question</button>}
     </div>;
   }
