@@ -1,4 +1,5 @@
 """Measure the actual API in a constrained Linux container on a disposable corpus."""
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import json
 import math
@@ -37,11 +38,18 @@ def main():
     settings = get_settings()
     assert get_settings().synthesis_provider == "mock"
     profile = fixture["profile"]
-    assert profile in {"phase7", "phase8", "phase9"}
-    database = "citenza_phase9_browser" if profile == "phase9" else "citenza_phase8_browser"
+    assert profile in {"phase7", "phase8", "phase9", "phase10"}
+    database = {"phase9": "citenza_phase9_browser", "phase10": "citenza_phase10_browser"}.get(profile, "citenza_phase8_browser")
     assert settings.database_url.rsplit("/", 1) == ["postgresql+psycopg://sebi_api@127.0.0.1:5432", database]
     engine = get_api_repository_factory(settings).session_factory.kw["bind"]
     open_connections = peak = 0
+    version_queries = 0
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def count_source_queries(conn, cursor, statement, parameters, context, executemany):
+        nonlocal version_queries
+        if statement.lstrip().upper().startswith("SELECT") and "document_versions" in statement and "chunks" not in statement:
+            version_queries += 1
 
     @event.listens_for(engine, "checkout")
     def checked_out(*_):
@@ -68,7 +76,7 @@ def main():
         query = {"collection_id": collection, "query": "How long is archive retention for Nordic subscribers?"}
         timed(client, "/api/v1/query", query, headers, 1, check_ordinary)
         report["ordinary"] = timed(client, "/api/v1/query", query, headers, 20, check_ordinary)
-        if profile in {"phase8", "phase9"}:
+        if profile in {"phase8", "phase9", "phase10"}:
             from app.api.v1.research import _research_slot
 
             route = "/api/v1/research/v1"
@@ -80,11 +88,14 @@ def main():
                 ("extraction", {"fields": [{"name": "Deadline", "kind": "date"}]}),
             ):
                 report[mode] = timed(client, route, common | {"mode": mode} | extra, headers, 12, check_research)
-            if profile == "phase9":
+            if profile in {"phase9", "phase10"}:
                 def check_current(reply):
                     assert reply["valid"] is True
 
+                before = version_queries
                 report["revalidate"] = timed(client, route + "/validate", common, headers, 12, check_current)
+                if profile == "phase10":
+                    report["revalidate"]["version_selects_per_request"] = (version_queries - before) / 12
             assert _research_slot.acquire(blocking=False)
             try:
                 with ThreadPoolExecutor(max_workers=2) as clients:
@@ -95,6 +106,28 @@ def main():
                     assert (report["occupied_research_slot_http"], report["ordinary_during_occupied_slot_http"]) == (503, 200)
             finally:
                 _research_slot.release()
+            if profile == "phase10":
+                contention_samples = fixture.get("contention_samples", 32)
+                assert contention_samples in {12, 32}
+
+                def request_load(sample):
+                    start = perf_counter()
+                    route_name, payload = (route, common | {"mode": "summary"}) if sample % 4 == 0 else ("/api/v1/query", query)
+                    response = client.post(route_name, json=payload, headers=headers)
+                    if response.status_code == 200:
+                        (check_research if route_name == route else check_ordinary)(response.json())
+                    expected = response.status_code == 200 or (response.status_code == 503 and response.headers.get("Retry-After") == "3")
+                    return response.status_code, (perf_counter() - start) * 1000, expected
+
+                start = perf_counter()
+                with ThreadPoolExecutor(max_workers=4) as clients:
+                    outcomes = list(clients.map(request_load, range(contention_samples)))
+                duration = perf_counter() - start
+                accepted = sorted(ms for status, ms, _ in outcomes if status == 200)
+                report["contention"] = {"clients": 4, "samples": len(outcomes), "status_counts": dict(Counter(s for s, _, _ in outcomes)),
+                                        "unexpected_status_counts": dict(Counter(s for s, _, safe in outcomes if not safe)),
+                                        "accepted_per_second": round(len(accepted) / duration, 2),
+                                        "accepted_p95_ms": round(accepted[math.ceil(.95 * len(accepted)) - 1], 2)}
     report["peak_pg_connections_in_use"] = peak
     report["peak_api_rss_mib"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 2)
     print(json.dumps(report))

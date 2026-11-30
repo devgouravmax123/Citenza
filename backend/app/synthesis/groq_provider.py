@@ -261,7 +261,7 @@ def _extract_structured_output(raw_content: str) -> Dict[str, Any]:
             except Exception:
                 continue
 
-    logger.error("Failed to parse structured JSON from Groq output text: %s", text[:200])
+    logger.error("Groq structured output was not valid JSON.")
     raise SynthesisMalformedOutputError("Groq response content is not valid JSON.")
 
 
@@ -461,16 +461,9 @@ class GroqSynthesisProvider(SynthesisProvider):
         total_attempts = attempt + 1
         elapsed_total = time.monotonic() - start_time
         if response.status_code == 429:
-            body_snippet = ""
-            try:
-                err_data = response.json().get("error", {})
-                body_snippet = err_data.get("message", "")[:200]
-            except Exception:
-                body_snippet = response.text[:200]
-            sanitized_detail = _sanitize_error_message(body_snippet, self._api_key)
             logger.warning(
                 f"Groq API rate limit or quota exceeded (HTTP 429) after {total_attempts} attempt(s) "
-                f"({elapsed_total:.2f}s elapsed). Upstream diagnostic: {sanitized_detail}"
+                f"({elapsed_total:.2f}s elapsed)."
             )
             raise SynthesisUnavailableError("Groq API quota exhausted or rate limit exceeded.")
 
@@ -489,26 +482,20 @@ class GroqSynthesisProvider(SynthesisProvider):
             raise SynthesisUnavailableError(f"Groq API server returned HTTP {response.status_code}.")
 
         if response.status_code != 200:
-            err_code = "unknown_error"
-            err_msg = ""
-            failed_gen = ""
+            failure = "unexpected_status"
             try:
-                err_obj = response.json().get("error", {})
-                err_code = str(err_obj.get("code") or err_obj.get("type") or "error")
-                err_msg = str(err_obj.get("message") or "")
-                failed_gen = str(err_obj.get("failed_generation") or "")
-            except Exception:
-                err_msg = response.text[:200]
-
-            sanitized_msg = _sanitize_error_message(err_msg, self._api_key)
-            sanitized_gen = _sanitize_error_message(failed_gen[:150], self._api_key)
+                error = response.json()["error"]
+                if error.get("code") == "json_validate_failed":
+                    failure = "json_validate_failed"
+                    if "max completion tokens reached" in str(error.get("message", "")).lower():
+                        failure = "completion_budget_reached"
+            except (AttributeError, KeyError, TypeError, ValueError):
+                pass
             logger.error(
-                f"Groq API returned HTTP {response.status_code} (code: '{err_code}') after {total_attempts} attempt(s): "
-                f"message: '{sanitized_msg}' | failed_generation: '{sanitized_gen}'"
+                "Groq API returned HTTP %d category=%s attempts=%d duration_ms=%.1f.",
+                response.status_code, failure, total_attempts, elapsed_total * 1000,
             )
-            raise SynthesisMalformedOutputError(
-                f"Groq API returned HTTP {response.status_code} ({err_code}): {sanitized_msg}"
-            )
+            raise SynthesisMalformedOutputError(f"Groq API returned HTTP {response.status_code} ({failure}).")
 
         # 6. Parse response envelope
         try:
@@ -548,7 +535,7 @@ class GroqSynthesisProvider(SynthesisProvider):
             elif upper_status in ("FULLY_ANSWERED", "ANSWERED", "COMPLETE"):
                 status_enum = SynthesisStatus.FULLY_ANSWERED
             else:
-                logger.warning(f"Invalid status value in Groq output: '{raw_status}'. Defaulting to PARTIALLY_ANSWERED.")
+                logger.warning("Invalid status value in Groq output. Defaulting to PARTIALLY_ANSWERED.")
                 status_enum = SynthesisStatus.PARTIALLY_ANSWERED
 
         # Parse claim citations with multi-key fallbacks

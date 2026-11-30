@@ -84,6 +84,8 @@ export interface CollectionIngestionJob {
   status: IngestionJobStatus;
   stage: string;
   retry_count: number;
+  attempt_count?: number;
+  can_retry?: boolean;
   error_message?: string | null;
   failure_message?: string | null;
   created_at: string;

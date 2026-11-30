@@ -297,17 +297,9 @@ class GeminiSynthesisProvider(SynthesisProvider):
         total_attempts = attempt + 1
         elapsed_total = time.monotonic() - start_time
         if response.status_code == 429:
-            # Extract sanitized upstream reason or retry delay if present in response body
-            body_snippet = ""
-            try:
-                err_data = response.json().get("error", {})
-                body_snippet = err_data.get("message", "")[:200]
-            except Exception:
-                body_snippet = response.text[:200]
-            sanitized_detail = _sanitize_error_message(body_snippet, self._api_key)
             logger.warning(
                 f"Gemini API rate limit or quota exceeded (HTTP 429) after {total_attempts} attempt(s) "
-                f"({elapsed_total:.2f}s elapsed). Upstream diagnostic: {sanitized_detail}"
+                f"({elapsed_total:.2f}s elapsed)."
             )
             raise SynthesisUnavailableError("Gemini API quota exhausted or rate limit exceeded.")
 
@@ -326,9 +318,9 @@ class GeminiSynthesisProvider(SynthesisProvider):
             raise SynthesisUnavailableError(f"Gemini API server returned HTTP {response.status_code}.")
 
         if response.status_code != 200:
-            msg = _sanitize_error_message(response.text[:200], self._api_key)
             logger.error(
-                f"Gemini API returned unexpected HTTP {response.status_code} after {total_attempts} attempt(s): {msg}"
+                "Gemini API returned unexpected HTTP %d after %d attempt(s) (%.2fs elapsed).",
+                response.status_code, total_attempts, elapsed_total,
             )
             raise SynthesisMalformedOutputError(f"Gemini API returned unexpected HTTP {response.status_code}.")
 
@@ -374,7 +366,7 @@ class GeminiSynthesisProvider(SynthesisProvider):
                 except Exception:
                     raise SynthesisMalformedOutputError("Gemini structured output could not be parsed as JSON.") from None
             else:
-                logger.error(f"Gemini output is not valid structured JSON: {raw_text[:200]}")
+                logger.error("Gemini output is not valid structured JSON.")
                 raise SynthesisMalformedOutputError("Gemini output is not valid structured JSON.") from None
 
         if not isinstance(structured_data, dict):

@@ -307,15 +307,15 @@ def test_11_service_provider_selection_groq(monkeypatch):
 
 
 # 12. HTTP 400 json_validate_failed diagnostic error parsing
-def test_12_json_validate_failed_diagnostics(sample_synthesis_input):
+def test_12_json_validate_failed_diagnostics(sample_synthesis_input, caplog):
     def failed_json_handler(request: httpx.Request):
         return httpx.Response(
             400,
             json={
                 "error": {
                     "code": "json_validate_failed",
-                    "message": "Failed to validate JSON. Please adjust your prompt.",
-                    "failed_generation": '{"status": "INVALID_ENUM", "answer": ""}',
+                    "message": "Failed to validate JSON. Private upstream source marker.",
+                    "failed_generation": '{"status": "INVALID_ENUM", "answer": "Private generated answer marker"}',
                 }
             },
         )
@@ -327,7 +327,9 @@ def test_12_json_validate_failed_diagnostics(sample_synthesis_input):
         provider.synthesize(sample_synthesis_input)
 
     assert "json_validate_failed" in str(exc.value)
-    assert "Failed to validate JSON" in str(exc.value)
+    assert "json_validate_failed" in caplog.text
+    assert "Private upstream source marker" not in str(exc.value) + caplog.text
+    assert "Private generated answer marker" not in str(exc.value) + caplog.text
 
 
 # 13. Reasoning-capable models (e.g. openai/gpt-oss-20b) include reasoning_format='parsed' and token budget
@@ -401,7 +403,7 @@ def test_14_max_completion_tokens_truncation_fails_safely(sample_synthesis_input
     # 400 Bad Request should fail immediately on attempt 1 without wasteful retries
     assert call_count == 1
     assert mock_sleep.call_count == 0
-    assert "max completion tokens reached" in str(exc.value)
+    assert "completion_budget_reached" in str(exc.value)
 
 
 # 15. Usage metrics logging on successful generation

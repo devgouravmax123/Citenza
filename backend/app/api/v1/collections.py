@@ -4,7 +4,7 @@ Path prefixes:
   - /api/v1/workspaces/{workspace_id}/collections (Workspace-scoped operations)
   - /api/v1/collections (Direct collection lookup and mutation)
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 import shutil
 from typing import List, Optional, Dict, Any, Set
@@ -348,10 +348,70 @@ def _to_job_status_response(job: IngestionJobModel, published_doc_ids: set) -> C
         error_message=err_msg,
         failure_message=processing_failure(job.document_id or "", err_msg) if job.status == "failed" else None,
         attempt_count=job.attempt_count or 0,
+        can_retry=not is_published and _is_retryable_upload(job),
         created_at=job.created_at,
         updated_at=job.heartbeat_at or job.started_at,
         completed_at=job.completed_at,
     )
+
+
+def _is_retryable_upload(job: IngestionJobModel) -> bool:
+    return (
+        job.status == "failed" and job.stage == "finished" and job.completed_at is not None
+        and job.max_attempts == job.attempt_count == 3
+        and isinstance(job.error_details, dict) and job.error_details.get("category") == "max_attempts_exceeded"
+        and bool(job.document_id and job.sha256)
+        and job.idempotency_key == upload_key(job.workspace_id, job.collection_id, job.sha256)
+    )
+
+
+@workspace_collections_router.post(
+    "/{collection_id}/ingestion-jobs/{job_id}/retry",
+    response_model=CollectionIngestionJobStatusResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+@bounded_request
+def retry_collection_upload(
+    workspace_id: uuid.UUID,
+    collection_id: str,
+    job_id: uuid.UUID,
+    auth_ctx: WorkspaceAuthContext = Depends(require_workspace_contributor),
+    db: Session = Depends(get_db_session),
+) -> CollectionIngestionJobStatusResponse:
+    col = db.query(CollectionModel).filter(
+        CollectionModel.workspace_id == auth_ctx.workspace.id, func.lower(CollectionModel.id) == collection_id.lower(),
+    ).with_for_update().first()
+    if not col or col.is_system or col.is_public:
+        raise HTTPException(404, "Collection not found in workspace.")
+    job = db.query(IngestionJobModel).filter_by(
+        id=job_id, workspace_id=col.workspace_id, collection_id=col.id,
+    ).with_for_update().first()
+    if not job or not db.query(RegulatoryDocumentModel.id).filter_by(
+        id=job.document_id, workspace_id=col.workspace_id, collection_id=col.id,
+    ).first():
+        raise HTTPException(404, "Ingestion job not found.")
+    if job.max_attempts == 4 and job.status in {"queued", "processing"}:
+        return _to_job_status_response(job, set())
+    if not _is_retryable_upload(job) or db.query(DocumentVersionModel.id).filter_by(
+        document_id=job.document_id, extraction_status="indexed",
+    ).first():
+        raise HTTPException(409, "This upload is not eligible for another indexing attempt.")
+    now = datetime.now(timezone.utc)
+    ready_at = job.completed_at + timedelta(seconds=30)
+    if now < ready_at:
+        seconds = 1 + int((ready_at - now).total_seconds())
+        raise HTTPException(429, f"Try indexing again in {seconds} seconds.", headers={"Retry-After": str(seconds)})
+
+    # The former cap and terminal state are checked under the same locks that protect deletion and claims.
+    job.max_attempts = 4
+    job.status = "queued"
+    job.stage = "pending"
+    job.next_retry_at = now
+    job.completed_at = None
+    job.error_details = None
+    db.commit()
+    notify_ingestion()
+    return _to_job_status_response(job, set())
 
 
 @workspace_collections_router.post(

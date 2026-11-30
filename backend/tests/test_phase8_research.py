@@ -1,8 +1,10 @@
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from time import monotonic
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -100,3 +102,12 @@ def test_http_body_limit_and_disabled_discovery():
             assert client.post("/api/v1/research/v1", content=(b"x" * 1000 for _ in range(13))).status_code == 413
     finally:
         app.dependency_overrides.pop(get_settings, None)
+
+
+def test_expired_guest_is_rejected_before_revalidation_reads_sources():
+    from app.api.v1.research import _scope
+
+    expired = {"expires_at": datetime.now(timezone.utc) - timedelta(seconds=1)}
+    with pytest.raises(HTTPException) as error:
+        _scope(object(), None, "private_collection", None, expired)
+    assert error.value.status_code == 401

@@ -5,8 +5,9 @@ const path = require('node:path');
 const { chromium } = require(process.env.CITENZA_PLAYWRIGHT || 'playwright-core');
 
 const baseline = 'http://127.0.0.1:5177';
-const web = 'http://127.0.0.1:5178';
-const api = 'http://127.0.0.1:8194/api/v1';
+const phase10 = process.env.CITENZA_BROWSER_PROFILE === 'phase10';
+const web = `http://127.0.0.1:${phase10 ? 5179 : 5178}`;
+const api = `http://127.0.0.1:${phase10 ? 8195 : 8194}/api/v1`;
 const [output, pdf] = process.argv.slice(2);
 assert(output && pdf && process.env.CITENZA_AXE);
 const report = { checks: [], widths: [], axe: {}, baseline: {}, candidate: {} };

@@ -14,6 +14,7 @@ import { useDocumentFormats } from '../hooks/useDocumentFormats';
 import {
   uploadCollectionDocument,
   fetchCollectionIngestionJobs,
+  retryCollectionIngestion,
   fetchCollectionDocuments,
   downloadCollectionDocumentBlob,
   deleteCollectionDocument,
@@ -122,6 +123,9 @@ export function CollectionsView({
   const [jobs, setJobs] = useState<CollectionIngestionJob[]>([]);
   const [isJobsLoading, setIsJobsLoading] = useState(false);
   const [jobsError, setJobsError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const [retryNotice, setRetryNotice] = useState<{ message: string; error: boolean } | null>(null);
+  const retryRequest = useRef<AbortController | null>(null);
 
   const [documents, setDocuments] = useState<CollectionDocument[]>([]);
   const [isDocsLoading, setIsDocsLoading] = useState(false);
@@ -148,10 +152,14 @@ export function CollectionsView({
     setIsUploading(false);
     setUploadError(null);
     setUploadSuccess(null);
+    setRetryNotice(null);
+    setRetrying(null);
     setDocumentLimit(40);
     return () => {
       activeUpload.current?.abort();
       activeUpload.current = null;
+      retryRequest.current?.abort();
+      retryRequest.current = null;
     };
   }, [activeWorkspace?.id, selectedColId, token, guestToken]);
 
@@ -191,6 +199,26 @@ export function CollectionsView({
     const state = jobByDocument.get(doc.document_id || doc.id || '')?.status;
     return state === 'failed' ? 'Failed' : state === 'processing' ? 'Processing' : state === 'cancelled' ? 'Canceled' : 'Queued';
   };
+
+  async function retryIndexing(job: CollectionIngestionJob) {
+    if (!activeWorkspace || !token || !canUpload || !job.can_retry || retryRequest.current) return;
+    const controller = new AbortController();
+    retryRequest.current = controller;
+    setRetrying(job.job_id);
+    setRetryNotice(null);
+    try {
+      const updated = await retryCollectionIngestion(activeWorkspace.id, selectedColId, job.job_id, token,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]));
+      if (controller.signal.aborted) return;
+      setJobs(previous => previous.map(item => item.job_id === updated.job_id ? updated : item));
+      setRetryNotice({ message: 'Another indexing attempt was accepted.', error: false });
+      setProgressRefresh(version => version + 1);
+    } catch (error) {
+      if (!controller.signal.aborted) setRetryNotice({ message: error instanceof Error ? error.message : 'Indexing retry could not be confirmed. Refresh the status.', error: true });
+    } finally {
+      if (retryRequest.current === controller) { retryRequest.current = null; setRetrying(null); }
+    }
+  }
   const filteredDocuments = collectionDocuments.filter(doc =>
     doc.title.toLocaleLowerCase().includes(documentFilter.trim().toLocaleLowerCase()) &&
     (!formatFilter || (doc.format || 'pdf') === formatFilter) &&
@@ -1092,6 +1120,7 @@ export function CollectionsView({
             <div role="alert" className={jobsError ? 'p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300' : 'sr-only'}>
               {jobsError}
             </div>
+            {retryNotice && <p role={retryNotice.error ? 'alert' : 'status'} className="text-xs text-slate-300">{retryNotice.message}</p>}
 
             {isJobsLoading ? (
               <div className="p-4 text-center text-xs text-slate-400 animate-pulse">
@@ -1110,6 +1139,7 @@ export function CollectionsView({
                     completed: 'bg-emerald-950/80 text-emerald-300 border-emerald-800/60',
                     failed: 'bg-rose-950/80 text-rose-300 border-rose-800/60',
                   };
+                  const canRetry = !isGuest && canUpload && job.can_retry;
                   return (
                     <div
                       key={job.job_id || job.id || job.document_id}
@@ -1123,17 +1153,19 @@ export function CollectionsView({
                           {job.status === 'failed' && (
                             <span className="text-rose-400 block text-[10px] mt-0.5">
                               {job.failure_message || 'Indexing failed. Check that the document opens and contains readable content.'}
-                              {' '}Upload a corrected or readable copy to try again.
+                              {!canRetry && ' Upload a corrected or readable copy to try again.'}
                             </span>
                           )}
                         </div>
+                        {canRetry && <button type="button" className="button button-outlined mt-2" disabled={!!retrying}
+                          onClick={() => void retryIndexing(job)}>{retrying === job.job_id ? 'Scheduling retry…' : 'Retry indexing'}</button>}
                       </div>
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border shrink-0 ${
                           statusColors[job.status] || 'bg-slate-800 text-slate-300 border-slate-700'
                         }`}
                       >
-                        {job.status === 'completed' ? 'Ready' : job.status === 'queued' && job.retry_count > 0 ? 'Retry scheduled'
+                        {job.status === 'completed' ? 'Ready' : job.status === 'queued' && (job.attempt_count ?? job.retry_count) > 0 ? 'Retry scheduled'
                           : { queued: 'Queued', processing: 'Processing', failed: 'Failed', cancelled: 'Canceled', duplicate: 'Duplicate' }[job.status]}
                       </span>
                     </div>

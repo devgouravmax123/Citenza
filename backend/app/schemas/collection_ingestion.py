@@ -70,6 +70,7 @@ class CollectionIngestionJobStatusResponse(BaseModel):
     error_message: Optional[str] = None
     failure_message: Optional[str] = None
     attempt_count: int = 0
+    can_retry: bool = False
     created_at: datetime
     updated_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None

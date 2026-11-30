@@ -761,7 +761,7 @@ class IngestionOrchestrator:
         except NonRetryableIngestionError as e:
             heartbeat.stop()
             err_msg = sanitize_error_message(str(e))
-            logger.error(f"Job {job_id} failed with permanent error: {err_msg}")
+            logger.error("event=ingestion_failed category=non_retryable exception_type=%s", type(e).__name__)
             error_details = {
                 "category": "non_retryable",
                 "reason": err_msg,
@@ -784,7 +784,7 @@ class IngestionOrchestrator:
                             error_details=error_details,
                         )
                 except Exception as fail_err:
-                    logger.warning(f"Failed to record permanent failure for job {job_id}: {fail_err}")
+                    logger.warning("event=ingestion_failure_write_failed exception_type=%s", type(fail_err).__name__)
             return JobExecutionResult(
                 job_id=job_id,
                 status=JobStatus.FAILED,
@@ -795,7 +795,7 @@ class IngestionOrchestrator:
         except (RetryableIngestionError, Exception) as e:
             heartbeat.stop()
             err_msg = sanitize_error_message(str(e))
-            logger.warning(f"Job {job_id} encountered retryable failure: {err_msg}")
+            logger.warning("event=ingestion_failed category=retryable exception_type=%s", type(e).__name__)
 
             # Check attempts against max_attempts
             next_attempt = job.attempt_count + 1
@@ -824,7 +824,7 @@ class IngestionOrchestrator:
                                 error_details=error_details,
                             )
                     except Exception as fail_err:
-                        logger.warning(f"Failed to record terminal failure for job {job_id}: {fail_err}")
+                        logger.warning("event=ingestion_failure_write_failed exception_type=%s", type(fail_err).__name__)
                 return JobExecutionResult(
                     job_id=job_id,
                     status=JobStatus.FAILED,
@@ -1087,9 +1087,12 @@ class IngestionWorker:
                 logger.info(f"Worker {self.worker_id} reached execution timeout ({timeout_seconds}s). Stopping loop.")
                 break
 
+            started = time.monotonic()
             result = self.run_once()
             if result:
                 processed_count += 1
+                logger.info("event=ingestion_batch_item status=%s duration_ms=%.1f", result.status.value,
+                            (time.monotonic() - started) * 1000)
             else:
                 if exit_when_idle:
                     logger.info(f"Worker {self.worker_id} found no eligible queued jobs (exit_when_idle=True). Exiting cleanly.")

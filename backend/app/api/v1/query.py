@@ -5,6 +5,7 @@ from typing import Optional, Set, List, Dict, Any
 import logging
 import re
 from threading import Lock
+from time import monotonic
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import ValidationError
 
@@ -20,7 +21,7 @@ from app.retrieval.service import RetrievalService
 from app.retrieval.snapshot_store import SnapshotIntegrityError
 from app.retrieval.query_plan import has_equivalent_timing_evidence, plan_query
 from app.retrieval.service import OverviewScopeError
-from app.persistence.postgres import get_api_repository_factory
+from app.persistence.postgres import PostgresStorageRepositoryFactory, get_api_repository_factory
 from app.grounding.safety_gate import AnswerSafetyGate
 from app.grounding.validator import CitationValidator
 from app.synthesis.service import ExtractiveOverviewProvider, SynthesisService, get_synthesis_service
@@ -542,9 +543,14 @@ def query_documents(
         )
 
     # 1. Execute server-side hybrid retrieval with collection dispatch
+    factory = getattr(retrieval_service, "repository_factory", None)
+    shares_request_db = (db is not None and isinstance(factory, PostgresStorageRepositoryFactory)
+                         and db.get_bind() is factory.engine)
+    request_connection = {"db": db} if shares_request_db else {}
+    retrieval_started = monotonic()
     try:
         retrieval_response = (
-            retrieval_service.search_overview(query, resolved_cid, min(top_k, 5), filters)
+            retrieval_service.search_overview(query, resolved_cid, min(top_k, 5), filters, **request_connection)
             if overview else retrieval_service.search_hybrid(
                 query=query,
                 top_k=(36 if plan.wide else 24) if plan else 50,
@@ -552,6 +558,7 @@ def query_documents(
                 rrf_k=60,
                 filters=filters,
                 collection_id=resolved_cid,
+                **request_connection,
             )
         )
     except OverviewScopeError as exc:
@@ -559,11 +566,14 @@ def query_documents(
     except SnapshotIntegrityError:
         raise
     except Exception as e:
-        logger.error(f"Retrieval execution failure for query length {len(query)}: {str(e)}")
+        logger.error("event=retrieval_failed exception_type=%s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal error occurred while searching the regulatory index.",
         )
+
+    logger.info("event=retrieval_complete duration_ms=%.1f candidates=%d overview=%s",
+                (monotonic() - retrieval_started) * 1000, len(retrieval_response.results), overview)
 
     # 2. Filter candidates through relevance safeguards
     if overview:
@@ -687,7 +697,7 @@ def query_documents(
                     else str(resp.disposition)
                 )
 
-                if hasattr(retrieval_service, "repository_factory") and retrieval_service.repository_factory is not None:
+                if factory is not None and not shares_request_db:
                     h_getter = getattr(retrieval_service.repository_factory, "get_query_history_repository", getattr(retrieval_service.repository_factory, "create_query_history_repository", None))
                     history_repo = h_getter() if h_getter else None
                     entry = history_repo.create_entry(
@@ -727,7 +737,7 @@ def query_documents(
                         db.rollback()
                     except Exception:
                         pass
-                logger.error(f"Failed to persist query history for user={current_user.id} col={resolved_cid}: {e}")
+                logger.error("event=query_history_write_failed exception_type=%s", type(e).__name__)
         elif guest_session is not None:
             try:
                 from app.services.guest_service import _memory_guest_history
@@ -770,9 +780,9 @@ def query_documents(
                                 db.rollback()
                             except Exception:
                                 pass
-                            logger.warning(f"Error persisting guest query history to DB: {dbe}")
+                            logger.warning("event=guest_history_write_failed exception_type=%s", type(dbe).__name__)
             except Exception as e:
-                logger.warning(f"Failed to record guest query history: {e}")
+                logger.warning("event=guest_history_record_failed exception_type=%s", type(e).__name__)
 
     if scope_eval.status == ScopeMatchStatus.EXPLICIT_MISMATCH or intent == QueryIntent.OUT_OF_SCOPE_OR_UNESTABLISHED:
         abstention_msg = scope_eval.reason or f"Query subject is outside the scope of the {corpus_label}."
@@ -868,7 +878,7 @@ def query_documents(
             collection_id=resolved_cid,
         )
     except Exception as e:
-        logger.error(f"Safety gate evaluation failure for query length {len(query)}: {str(e)}")
+        logger.error("event=query_verification_failed exception_type=%s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal error occurred during regulatory safety verification.",

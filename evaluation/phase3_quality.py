@@ -153,7 +153,7 @@ def evaluate_retrieval(generations, cases):
     return per_mode
 
 
-def evaluate_mock_api(cases):
+def evaluate_mock_api(cases, review_rows=None):
     from fastapi.testclient import TestClient
     from app.core.rate_limiter import get_query_rate_limiter
     from app.main import app
@@ -189,6 +189,11 @@ def evaluate_mock_api(cases):
             response.raise_for_status()
             latency.append((perf_counter() - started) * 1000)
             data = response.json()
+            if review_rows is not None:
+                review_rows.append({"case_id": case["id"], "question": case["text"], "answerable": case["answerable"],
+                                    "expected_facts": case["key_facts"], "status": data["synthesis_status"],
+                                    "answer": data["answer_text"], "claims": data["claim_citations"],
+                                    "excerpts": data["verified_excerpts"]})
             answered = data["synthesis_status"] in {"FULLY_ANSWERED", "PARTIALLY_ANSWERED"}
             if data["synthesis_status"] == "PROVIDER_FAILED":
                 counts["provider_failures"] += 1

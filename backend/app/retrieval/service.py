@@ -6,6 +6,7 @@ import json
 import logging
 import re
 from collections import OrderedDict
+from contextlib import nullcontext
 from pathlib import Path
 import threading
 from typing import List, Dict, Tuple, Optional, Any, Set, TYPE_CHECKING
@@ -26,6 +27,7 @@ from app.storage import BaseStorageAdapter, LocalStorageAdapter, get_storage_ada
 from app.retrieval.snapshot_store import DurableSnapshotStore
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
     from app.retrieval.dense import DenseIndex
     from app.retrieval.dense_embedder import DenseEmbedder
 
@@ -1159,14 +1161,16 @@ class RetrievalService:
         self,
         collection_id: str,
         filters: Optional[RetrievalFilter],
+        db: Optional["Session"] = None,
     ) -> Optional[RetrievalFilter]:
         """Injects collection-level durable excluded document IDs into the query filters."""
         excluded_ids = list(self.get_excluded_documents(collection_id))
         from app.persistence.postgres import PostgresStorageRepositoryFactory
         if isinstance(self.repository_factory, PostgresStorageRepositoryFactory):
             from sqlalchemy import text
-            with self.repository_factory.session_factory() as db:
-                revoked = db.execute(text(
+            # Reuse the same authorized transaction when called by the request handler.
+            with (nullcontext(db) if db is not None else self.repository_factory.session_factory()) as session:
+                revoked = session.execute(text(
                     "SELECT document_id FROM app.private_erasure WHERE collection_id=:cid"
                 ), {"cid": collection_id}).scalars().all()
             if "" in revoked:
@@ -1221,10 +1225,11 @@ class RetrievalService:
 
     def search_overview(
         self, query: str, collection_id: str, top_k: int, filters: Optional[RetrievalFilter] = None,
+        *, db: Optional["Session"] = None,
     ) -> RetrievalResponse:
         cid = self._validate_collection_id(collection_id)
         self.reload_if_stale(collection_id=cid)
-        effective_filters = self._prepare_filters_with_exclusions(cid, filters)
+        effective_filters = self._prepare_filters_with_exclusions(cid, filters, db=db)
         generation = self.get_active_generation(collection_id=cid)
         if self.retrieval_strategy == "adaptive":
             plan = plan_query(query)
@@ -1253,6 +1258,7 @@ class RetrievalService:
         rrf_k: int = 60,
         filters: Optional[RetrievalFilter] = None,
         collection_id: str = "general_synthetic",
+        *, db: Optional["Session"] = None,
     ) -> RetrievalResponse:
         """
         Execute hybrid retrieval combining BM25 lexical and dense vector search via Reciprocal Rank Fusion (RRF)
@@ -1265,7 +1271,7 @@ class RetrievalService:
 
         cid = self._validate_collection_id(collection_id)
         self.reload_if_stale(collection_id=cid)
-        effective_filters = self._prepare_filters_with_exclusions(cid, filters)
+        effective_filters = self._prepare_filters_with_exclusions(cid, filters, db=db)
 
         # Pin the generation snapshot reference for the duration of this query
         generation = self.get_active_generation(collection_id=cid)

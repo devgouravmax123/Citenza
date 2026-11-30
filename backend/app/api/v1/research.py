@@ -1,4 +1,6 @@
 """Private read-only research endpoints. Ordinary question answering is independent."""
+import logging
+from datetime import datetime, timezone
 from threading import BoundedSemaphore
 from time import monotonic
 from typing import Any
@@ -7,7 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, or_, select, text, tuple_
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, aliased
 
@@ -48,6 +50,7 @@ _research_slot = BoundedSemaphore(1)
 _DOC, _VERSION, _CHUNK = RegulatoryDocumentModel, DocumentVersionModel, ChunkModel
 _CHUNK_LIMIT = 128
 _TEXT_LIMIT = 2000
+logger = logging.getLogger(__name__)
 
 
 def _transient(response: Response):
@@ -71,6 +74,9 @@ def _scope(db, workspace_id, collection_id, user, guest):
     if db is None:
         raise HTTPException(503, "Research sources are temporarily unavailable.")
     if guest and not user:
+        expires_at = guest.get("expires_at")
+        if expires_at is not None and expires_at <= datetime.now(timezone.utc):
+            raise HTTPException(401, "Guest session expired.")
         if (workspace_id not in {None, guest["workspace_id"]} or
                 collection_id != get_guest_canonical_collection_id(guest["session_id"])):
             raise HTTPException(404, "Research collection not found.")
@@ -127,13 +133,24 @@ def research_sources(
 
 
 def _resolve(db, workspace, request, *, historical):
+    catalog = _sources(workspace, request.collection_id).subquery()
+    current_ids = [item.document_id for item in request.sources if item.version_id is None]
+    pinned = [(item.document_id, item.version_id) for item in request.sources if item.version_id is not None]
+    matches = []
+    if current_ids:
+        matches.append(and_(catalog.c.document_id.in_(current_ids), catalog.c.is_latest))
+    if pinned:
+        matches.append(tuple_(catalog.c.document_id, catalog.c.version_id).in_(pinned))
+    query = select(catalog).where(or_(*matches))
+    if not historical:
+        query = query.where(catalog.c.is_latest)
+    rows = db.execute(query).mappings().all()
+    by_pair = {(row["document_id"], row["version_id"]): row for row in rows}
+    latest = {row["document_id"]: row for row in rows if row["is_latest"]}
     selected = []
     for item in request.sources:
-        query = _sources(workspace, request.collection_id).where(_DOC.id == item.document_id)
-        if item.version_id:
-            query = query.where(_VERSION.id == item.version_id)
-        row = db.execute(query.order_by(_VERSION.version_number.desc()).limit(1)).mappings().first()
-        if row is None or (not historical and not row["is_latest"]):
+        row = latest.get(item.document_id) if item.version_id is None else by_pair.get((item.document_id, item.version_id))
+        if row is None:
             raise HTTPException(404, "One or more research sources are unavailable.")
         selected.append(ResearchSource(**row))
     if len({source.version_id for source in selected}) != len(selected):
@@ -215,6 +232,8 @@ def research(
         _scope(db, workspace, request.collection_id, user, guest)
         if [src.version_id for src in _resolve(db, workspace, request, historical=historical)] != [src.version_id for src in sources]:
             raise HTTPException(409, "A selected source changed. Run the research again.")
+        logger.info("event=research_complete mode=%s status=%s duration_ms=%.1f sources=%d evidence=%d",
+                    mode, result.status, (monotonic() - started) * 1000, len(sources), len(result.evidence))
         return result
     except DBAPIError:
         raise HTTPException(503, "Research sources are temporarily unavailable.", headers={"Retry-After": "3"}) from None

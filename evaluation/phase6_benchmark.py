@@ -87,6 +87,8 @@ def relevance(item, labels):
 
 def score(results, case, gen):
     hits = [relevance(item, case.gold) for item in results]
+    gold_documents = {label[0] if not isinstance(label, str) else chunk.document_id
+                      for chunk in gen.chunks for label in relevance(chunk, case.gold)}
     relevant_count = sum(bool(relevance(chunk, case.gold)) for chunk in gen.chunks)
     metrics = {}
     for k in K:
@@ -97,6 +99,8 @@ def score(results, case, gen):
         ideal = sum(1 / math.log2(rank + 2) for rank in range(min(relevant_count, k)))
         actual = sum(bool(unit) / math.log2(rank + 2) for rank, unit in enumerate(hits[:k]))
         metrics[f'ndcg@{k}'] = actual / ideal if ideal else 0
+        doc_hits = gold_documents.intersection(item.document_id for item in results[:k])
+        metrics[f'document_recall@{k}'] = len(doc_hits) / len(gold_documents) if gold_documents else 0
     metrics['mrr'] = next((1 / rank for rank, hit in enumerate(hits, 1) if hit), 0)
     return metrics
 
@@ -117,7 +121,7 @@ def retrieve(gen, case, variant):
                              dense_backend='bge' if variant == 'bge' else 'compact', top_k=10,
                              filters=filters, expand=advanced or variant == 'expanded_lexical',
                              rerank=advanced or variant == 'ranked_lexical',
-                             neighbors=advanced).results, 'ordinary'
+                             neighbors=advanced or variant == 'neighbors_only').results, 'ordinary'
 
 
 def percentile(values, p):

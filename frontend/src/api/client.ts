@@ -481,6 +481,14 @@ export async function fetchCollectionIngestionJob(
   return response.json();
 }
 
+export async function retryCollectionIngestion(workspaceId: string, collectionId: string, jobId: string,
+  token: string, signal: AbortSignal): Promise<CollectionIngestionJob> {
+  const url = `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${encodeURIComponent(collectionId)}/ingestion-jobs/${jobId}/retry`;
+  const response = await fetch(url, { method: 'POST', headers: buildHeaders(token), signal });
+  if (!response.ok) throw await parseErrorResponse(response, 'Could not schedule indexing.');
+  return response.json();
+}
+
 /**
  * Fetches documents registered in a collection.
  */

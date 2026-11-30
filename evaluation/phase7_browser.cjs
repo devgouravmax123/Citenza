@@ -5,8 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require(process.env.CITENZA_PLAYWRIGHT || 'playwright-core');
 
-const base = 'http://127.0.0.1:8192/api/v1';
-const website = 'http://127.0.0.1:5175';
+const phase10 = process.env.CITENZA_BROWSER_PROFILE === 'phase10';
+const base = `http://127.0.0.1:${phase10 ? 8195 : 8192}/api/v1`;
+const website = `http://127.0.0.1:${phase10 ? 5179 : 5175}`;
+const chooseButton = phase10 ? 'Choose files' : 'Choose document';
 const [fixtures, output, scope] = process.argv.slice(2);
 assert(fixtures && output, 'Pass the held-out fixture directory and a new JSON output path.');
 assert(!scope || ['--only-member', '--only-guest', '--only-equation'].includes(scope), 'Unknown browser test scope.');
@@ -80,7 +82,7 @@ async function verifyMember(browser, observer, report) {
     await page.reload();
     await page.getByRole('button', { name: 'Collections & Documents' }).click();
     await page.getByRole('button', { name, exact: true }).click();
-    await page.getByRole('button', { name: 'Choose document', exact: true }).waitFor();
+    await page.getByRole('button', { name: chooseButton, exact: true }).waitFor();
     await page.locator('input[type=file]').setInputFiles(path.join(fixtures, 'format.csv'));
     await page.getByLabel('Document Title').fill('Synthetic authenticated CSV');
     const start = performance.now();
@@ -143,7 +145,7 @@ async function main() {
         await page.getByLabel('Display Name').fill('Phase 7 synthetic ' + name);
         const collection = await post('/guest/collections', 201, () => page.getByRole('button', { name: 'Create Temporary Collection' }).click());
         report.collection = collection.id;
-        await page.getByRole('button', { name: 'Choose document', exact: true }).waitFor();
+        await page.getByRole('button', { name: chooseButton, exact: true }).waitFor();
         await page.locator('input[type=file]').setInputFiles(path.join(fixtures, name));
         await page.getByLabel('Document Title').fill('Synthetic ' + name);
         const start = performance.now();

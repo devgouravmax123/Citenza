@@ -73,7 +73,7 @@ def test_ambiguous_overview_and_title_use_only_the_pinned_active_collection():
     gen = _generation('tenant_a')
     service = SimpleNamespace(retrieval_strategy='adaptive', _validate_collection_id=str,
                               reload_if_stale=lambda **kw: False, get_active_generation=lambda **kw: gen,
-                              _prepare_filters_with_exclusions=lambda key, filters: filters)
+                              _prepare_filters_with_exclusions=lambda key, filters, **_: filters)
     with pytest.raises(OverviewScopeError, match='Several documents'):
         RetrievalService.search_overview(service, 'Summarize this report', 'tenant_a', 1)
     data = RetrievalService.search_overview(service, 'Summarize "Fixture b"', 'tenant_a', 5)

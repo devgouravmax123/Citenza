@@ -3,9 +3,14 @@ const assert = require('node:assert/strict');
 const child = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const api = 'http://127.0.0.1:8194/api/v1';
 const [storage] = process.argv.slice(2);
 assert(storage && fs.statSync(storage).isDirectory());
+const profile = process.env.CITENZA_BENCHMARK_PROFILE || 'phase9';
+const image = process.env.CITENZA_BENCHMARK_IMAGE || profile;
+const contentionSamples = Number(process.env.CITENZA_CONTENTION_SAMPLES || 32);
+assert(['phase9', 'phase10'].includes(profile) && ['phase9', 'phase10'].includes(image));
+assert([12, 32].includes(contentionSamples));
+const api = `http://127.0.0.1:${profile === 'phase10' ? 8195 : 8194}/api/v1`;
 
 async function call(route, options = {}, expected = 200) {
   const response = await fetch(api + route, { ...options, signal: AbortSignal.timeout(30_000) });
@@ -42,18 +47,21 @@ async function main() {
       SYNTHESIS_PROVIDER: 'mock', RETRIEVAL_MODE: 'lexical_only', RETRIEVAL_STRATEGY: 'stable',
       DOCUMENT_PROCESSING: 'structured_v1', INDEXES_DIR: '/sandbox/indexes', UPLOADS_DIR: '/sandbox/uploads',
       PROCESSED_DIR: '/sandbox/processed', RATE_LIMIT_QUERY_PER_MINUTE: 120, RATE_LIMIT_QUERY_BURST: 60,
-      DATABASE_URL: 'postgresql+psycopg://sebi_api@127.0.0.1:5432/citenza_phase9_browser',
+      DATABASE_URL: `postgresql+psycopg://sebi_api@127.0.0.1:5432/citenza_${profile}_browser`,
     };
+    if (profile === 'phase10') Object.assign(env, { DB_POOL_SIZE: 4, DB_MAX_OVERFLOW: 0, DB_POOL_TIMEOUT: 5,
+      MAX_CACHED_COLLECTIONS: 2, OPENBLAS_NUM_THREADS: 1 });
     const fixedStorage = path.resolve(storage);
     const bench = path.join(__dirname, 'phase8_resource.py');
-    const fixture = { token: guest.token, collection_id: collection.id, profile: 'phase9', sources };
-    const result = child.spawnSync('docker', ['run', '--rm', '-i', '--network', 'container:citenza-phase9-db',
+    const fixture = { token: guest.token, collection_id: collection.id, profile, sources, contention_samples: contentionSamples };
+    const result = child.spawnSync('docker', ['run', '--pull=never', '--rm', '-i', '--network', `container:citenza-${profile}-db`,
       '--memory', '512m', '--memory-swap', '512m', '--cpus', '.1', '-v', bench + ':/bench.py:ro', '-v', fixedStorage + ':/sandbox:ro',
       ...Object.entries(env).flatMap(([name, value]) => ['-e', name + '=' + value]),
-      '--entrypoint', 'python', 'citenza-phase9-api:local', '/bench.py'], { input: JSON.stringify(fixture), encoding: 'utf8', timeout: 180_000 });
+      '--entrypoint', 'python', `citenza-${image}-api:local`, '/bench.py'], { input: JSON.stringify(fixture), encoding: 'utf8', timeout: 180_000 });
     assert.equal(result.status, 0, result.stderr?.split('\n').slice(-12).join('\n') || 'API benchmark failed');
     const measurement = JSON.parse(result.stdout);
-    fs.writeFileSync(path.join(fixedStorage, 'resource.json'), JSON.stringify(measurement, null, 2));
+    const output = profile === 'phase9' ? 'resource.json' : `resource-${image}.json`;
+    fs.writeFileSync(path.join(fixedStorage, output), JSON.stringify(measurement, null, 2));
     console.log(JSON.stringify(measurement));
   } finally { await call('/guest/session/terminate', { method: 'POST', headers }); }
 }
