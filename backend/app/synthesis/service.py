@@ -221,7 +221,7 @@ class SynthesisService:
         settings = get_settings()
         max_chunks = settings.max_synthesis_evidence_chunks
 
-        # Assemble only authorized evidence. Keep the rendered and verified excerpts identical after clipping.
+        # Assemble authorized evidence. Keep the full passages for checking whether a fitted excerpt lost a qualifier.
         candidates: List[SynthesisEvidenceItem] = []
         seen = set()
         for exc in _evidence_order(verified_excerpts, query, norm_policy):
@@ -254,6 +254,7 @@ class SynthesisService:
             candidates.append(item)
             seen.add(identity)
 
+        source_context = tuple(candidates)
         needs = question_needs(query) if norm_policy == "general_static" else ()
         if getattr(settings, "retrieval_strategy", "stable") == "adaptive" and len(needs) > 1:
             candidates = _prioritize_coverage(candidates, needs[:3])
@@ -371,6 +372,7 @@ class SynthesisService:
             output=raw_output,
             input_payload=payload,
             allow_partial=len(needs) > 1 and any(part.constrained for part in needs),
+            source_context=source_context,
         )
         if validated_output.claims and needs:
             cited_ids = {chunk for claim in validated_output.claims for chunk in claim.supporting_chunk_ids}
