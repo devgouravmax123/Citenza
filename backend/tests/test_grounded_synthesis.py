@@ -148,6 +148,37 @@ def test_1_supported_single_part_answer_valid_citations(sample_evidence):
     assert cit.provision_id == "PR.DS.S1"
 
 
+def test_overlapping_passage_cannot_drop_future_edition_qualifier(sample_evidence):
+    fragment_text = "may help outside teams standardize incident response practices."
+    full_text = f"Future editions of the guide {fragment_text}"
+    full = sample_evidence[0].model_copy(update={"chunk_id": "full", "text": full_text})
+    fragment = full.model_copy(update={
+        "chunk_id": "fragment",
+        "text": fragment_text + " Incident response requires regular coordination.",
+    })
+    input_payload = SynthesisInput(
+        query="Does the guide help outside teams?",
+        evidence_items=[full, fragment],
+    )
+    unqualified = "The guide may help outside teams standardize incident response practices."
+    output = SynthesisOutput(
+        status=SynthesisStatus.FULLY_ANSWERED,
+        answer=unqualified,
+        claims=[ClaimCitation(claim_text=unqualified, supporting_chunk_ids=["fragment"])],
+    )
+
+    rejected = sanitize_and_validate_synthesis_output(output, input_payload)
+    assert rejected.status == SynthesisStatus.UNSUPPORTED_CLAIMS_REJECTED
+
+    qualified = output.model_copy(update={
+        "answer": full_text,
+        "claims": [ClaimCitation(claim_text=full_text, supporting_chunk_ids=["fragment", "full"])],
+    })
+    validated = sanitize_and_validate_synthesis_output(qualified, input_payload)
+    assert validated.status == SynthesisStatus.FULLY_ANSWERED
+    assert validated.claims[0].supporting_chunk_ids == ["full"]
+
+
 # 2. Unsupported claims inserted by the mock provider are rejected
 def test_2_unsupported_claims_rejected(sample_evidence):
     provider = MockSynthesisProvider(simulate_unsupported_claim=True)

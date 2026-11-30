@@ -13,6 +13,7 @@ from typing import List, Set, Dict, Optional, Tuple, Any
 import logging
 
 from app.schemas.synthesis import (
+    SynthesisEvidenceItem,
     SynthesisInput,
     SynthesisOutput,
     SynthesisStatus,
@@ -42,6 +43,8 @@ _DIRECT_OVERRIDE = re.compile(
 )
 _ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _FUTURE_EDITION = re.compile(r"\b(?:future|later|subsequent)\s+(?:iterations?|versions?|editions?|revisions?)\b")
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+|\n+")
+_LEADING_MODAL = re.compile(r"^(?:may|might|could)\b")
 _POSSIBILITY = re.compile(r"\b(?:may|might|could|potentially|possibly|possible)\b")
 _QUANTITY = re.compile(
     r"(?<!\w)(\d+(?:[.,]\d+)*)(?:\s+(calendar|business|working))?\s*"
@@ -174,7 +177,7 @@ def verify_claim_support(
            keywords must appear in the chunk text (via exact word match or safe singular/plural/inflection match).
     """
     claim_norm = " ".join(claim_text.casefold().split())
-    safe_sentences = [line for line in re.split(r"(?<=[.!?])\s+|\n+", chunk_text) if not _INJECTION.search(line)]
+    safe_sentences = [line for line in _SENTENCE_BREAK.split(chunk_text) if not _INJECTION.search(line)]
     chunk_norm = " ".join(" ".join(safe_sentences).casefold().split())
 
     if not claim_norm or not chunk_norm or _INJECTION.search(claim_norm):
@@ -276,6 +279,35 @@ def verify_claim_support(
     return True, overlap_ratio, []
 
 
+def _clips_future_edition_context(
+    evidence: SynthesisEvidenceItem, candidates: list[SynthesisEvidenceItem],
+) -> bool:
+    # A chunk can begin inside an overlapping sentence. Require a citation
+    # to the passage that retains the qualifier when the full sentence is available.
+    first_sentence = _SENTENCE_BREAK.split(evidence.text.strip(), maxsplit=1)[0]
+    fragment = " ".join(first_sentence.casefold().split())
+    if not _LEADING_MODAL.match(fragment):
+        return False
+
+    for candidate in candidates:
+        if (
+            candidate.chunk_id == evidence.chunk_id
+            or candidate.document_id != evidence.document_id
+            or candidate.collection_id != evidence.collection_id
+            or candidate.sha256 != evidence.sha256
+        ):
+            continue
+        for sentence in _SENTENCE_BREAK.split(candidate.text):
+            normalized = " ".join(sentence.casefold().split())
+            if (
+                normalized.endswith(f" {fragment}")
+                and _FUTURE_EDITION.search(normalized)
+                and not _INJECTION.search(normalized)
+            ):
+                return True
+    return False
+
+
 def sanitize_and_validate_synthesis_output(
     output: SynthesisOutput,
     input_payload: SynthesisInput,
@@ -305,6 +337,11 @@ def sanitize_and_validate_synthesis_output(
         item.chunk_id: item for item in input_payload.evidence_items
     }
 
+    clipped_chunks = {
+        item.chunk_id
+        for item in input_payload.evidence_items
+        if _clips_future_edition_context(item, input_payload.evidence_items)
+    }
     validated_claims: List[ClaimCitation] = []
     unsupported_claims_found = False
 
@@ -328,6 +365,9 @@ def sanitize_and_validate_synthesis_output(
                 continue
 
             # 3. Support relationship check
+            if cid in clipped_chunks:
+                unsupported_claims_found = True
+                continue
             is_supported, _, _ = verify_claim_support(
                 claim_text=claim.claim_text,
                 chunk_text=ev.text,
