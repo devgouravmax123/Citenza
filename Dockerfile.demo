@@ -17,6 +17,7 @@ RUN mkdir -p /app/data/manifests /app/data/processed /app/data/indexes /app/data
 
 # Copy application source code
 COPY --chown=citenza:citenza backend/app /app/app
+COPY LICENSE NOTICE.md /app/
 
 # Configure runtime environment
 ENV PYTHONUNBUFFERED=1 \

@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { sourceOffer } from './build/sourceOffer.js'
 
 function hostedApiOrigin(value: string | undefined): string | null {
   const url = URL.parse(value?.trim() ?? '');
@@ -12,8 +13,10 @@ function hostedApiOrigin(value: string | undefined): string | null {
 }
 
 // https://vite.dev/config/
-export default defineConfig(({ command, mode }) => {
-  if (command === 'build' && (process.env.VERCEL === '1' || process.env.CI_HOSTED_BUILD === '1')) {
+export default defineConfig(({ command, mode, isSsrBuild }) => {
+  const appBuild = command === 'build' && !isSsrBuild;
+  const hostedBuild = appBuild && (process.env.VERCEL === '1' || process.env.CI_HOSTED_BUILD === '1');
+  if (hostedBuild) {
     const origin = hostedApiOrigin(loadEnv(mode, process.cwd()).VITE_API_BASE_URL);
     const expected = hostedApiOrigin(process.env.EXPECTED_API_ORIGIN);
     if (!origin || !expected || origin !== expected) {
@@ -21,7 +24,8 @@ export default defineConfig(({ command, mode }) => {
     }
   }
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), appBuild && sourceOffer(hostedBuild)],
+    build: appBuild ? { license: { fileName: 'frontend-dependency-licenses.md' } } : undefined,
     server: {
       port: 5173,
       host: '127.0.0.1',

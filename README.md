@@ -59,4 +59,6 @@ npm run dev -- --host 127.0.0.1
 - The [free-tier operating envelope](docs/phase10-operations.md) describes cold starts, provider quotas, queue delays and usage assumptions. Check actual plan headroom before external qualification or promotion.
 - Report security issues privately to the repository maintainer or through GitHub private vulnerability reporting if enabled. Omit credentials, private documents, user identifiers and storage URLs from reports.
 
-See the [release dependency and license gate](docs/final-release.md#dependency-and-license-qualification) for the candidate's package and model license status.
+## License and source
+
+Citenza’s original source is licensed under [AGPL-3.0-only](LICENSE). The hosted **Source code** link offers the matching release source, build instructions and bundled dependency licenses. See the [third-party notices](NOTICE.md) and [corresponding source guide](docs/source-code.md) for PyMuPDF, model and dependency sources.

@@ -198,6 +198,8 @@ button.source-number:hover { border-color: var(--accent); }
 .landing-features h2 { color: var(--ink); font-size: 15px; font-weight: 675; margin-bottom: 5px; }
 .landing-features p { color: var(--muted); max-width: 275px; font-size: 14px; line-height: 1.55; }
 .landing-footer { display: flex; gap: 10px; justify-content: space-between; padding-block: 18px; color: var(--muted); font-size: 12px; }
+.workspace-source-footer { padding: 1rem clamp(18px, 4vw, 64px); font-size: .875rem; }
+.source-code-link { color: var(--ink); text-decoration: underline; text-underline-offset: .18em; }
 
 @media (max-width: 1120px) {
   .answer-with-sources { grid-template-columns: minmax(0, 1fr); }

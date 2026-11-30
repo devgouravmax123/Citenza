@@ -15,6 +15,7 @@ import { QueryForm } from './components/QueryForm';
 import { ResultsPanel } from './components/ResultsPanel';
 import { TechnicalInfoDrawer } from './components/TechnicalInfoDrawer';
 import { LandingPage } from './components/LandingPage';
+import { SourceCodeLink } from './components/SourceCodeLink';
 import { AuthModal } from './components/AuthModal';
 import { Icon } from './components/Icon';
 import { followUpRequest, rememberQuestion, type ConversationTurn } from './researchSession';
@@ -408,6 +409,7 @@ function AssistantMain() {
           />
         )}
         </Suspense>
+        <footer className="workspace-source-footer"><SourceCodeLink /></footer>
       </main>
 
       {/* Global Auth Modal */}
@@ -416,8 +418,6 @@ function AssistantMain() {
         onClose={() => setIsAuthModalOpen(false)}
         defaultMode={authModalMode}
       />
-
-      {/* Footer */}
     </div>
   );
 }

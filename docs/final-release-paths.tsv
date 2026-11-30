@@ -1,7 +1,12 @@
 path	change_from_current_api_and_worker	change_from_current_frontend_ref
 .env.example	M	M
 .env.prod.example	M	M
+.gitattributes	M	M
 .github/workflows/scheduled-ingestion-worker.yml	M	M
+Dockerfile.demo	M	M
+Dockerfile.frontend	M	M
+LICENSE	A	A
+NOTICE.md	A	A
 README.md	M	M
 backend/app/api/v1/collections.py	M	M
 backend/app/api/v1/guest.py	M	M
@@ -63,6 +68,7 @@ backend/tests/test_phase8_research.py	A	A
 backend/tests/test_policy_aware_synthesis.py	M	M
 backend/tests/test_postgres_e2e_query.py	M	M
 backend/tests/test_private_document_ingestion.py	M	M
+backend/tests/test_source_offer.py	A	A
 docs/deployment-runbook.md	M	M
 docs/final-release-paths.tsv	A	A
 docs/final-release.md	A	A
@@ -92,6 +98,7 @@ docs/phase9-screenshots/candidate-mobile.png	A	A
 docs/phase9-screenshots/candidate-pdf-highlight.png	A	A
 docs/phase9-screenshots/candidate-research-dark.png	A	A
 docs/phase9.md	A	A
+docs/source-code.md	A	A
 evaluation/data/final_release_plan.json	A	A
 evaluation/data/phase10_benchmark_v1.json	A	A
 evaluation/data/phase10_evaluation.json	A	A
@@ -128,8 +135,11 @@ evaluation/phase8_research.py	A	A
 evaluation/phase8_resource.py	A	A
 evaluation/phase9_browser.cjs	A	A
 evaluation/phase9_resource.cjs	A	A
+frontend/build/sourceOffer.ts	A	A
 frontend/package-lock.json	M	M
 frontend/package.json	M	M
+frontend/public/favicon.svg	M	M
+frontend/public/icons.svg	D	D
 frontend/src/App.tsx	M	M
 frontend/src/api/client.ts	M	M
 frontend/src/api/research.ts	A	A
@@ -143,6 +153,7 @@ frontend/src/components/QueryForm.tsx	M	M
 frontend/src/components/QueryHistoryView.tsx	M	M
 frontend/src/components/ResultsPanel.tsx	M	M
 frontend/src/components/SessionSettingsView.tsx	M	M
+frontend/src/components/SourceCodeLink.tsx	A	A
 frontend/src/components/ThemeToggle.tsx	M	M
 frontend/src/components/WorkspaceManageModal.tsx	M	M
 frontend/src/hooks/useDocumentFormats.ts	A	A
@@ -158,3 +169,5 @@ frontend/src/types/workspace.ts	M	M
 frontend/tests/guest_mode_and_landing.test.jsx	M	M
 frontend/tests/multi_tenant_workspace_ui.test.jsx	M	M
 frontend/tests/presentation.test.jsx	M	M
+frontend/vite.config.ts	M	M
+licenses/Apache-2.0.txt	A	A

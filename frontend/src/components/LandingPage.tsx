@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { AuthModal } from './AuthModal';
 import { Icon } from './Icon';
 import { ThemeToggle } from './ThemeToggle';
+import { SourceCodeLink } from './SourceCodeLink';
 import { useDocumentFormats } from '../hooks/useDocumentFormats';
 
 interface LandingPageProps {
@@ -88,7 +89,7 @@ export function LandingPage({ onStartGuest, onOpenAuth }: LandingPageProps) {
           <div><Icon name="source" /><h2>Inspect the evidence</h2><p>Read cited excerpts and open authorized documents at the referenced page.</p></div>
         </section>
       </main>
-      <footer className="landing-footer"><span>Citenza</span><span>Collection-based document research</span></footer>
+      <footer className="landing-footer"><span>Citenza</span><SourceCodeLink /></footer>
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} defaultMode={authMode} />
     </div>
   );

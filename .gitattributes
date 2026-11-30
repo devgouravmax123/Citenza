@@ -1,3 +1,7 @@
+# Keep the upstream license text in a consistent form.
+LICENSE text eol=lf
+licenses/Apache-2.0.txt text eol=lf
+
 # Benchmark manifests pin the original JSON bytes, including line endings.
 data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/dense_index_meta.json -text
 data/indexes/general_synthetic/snapshots/snap_20261022_062310_395f75/dense_index_meta.json -text

@@ -1,8 +1,10 @@
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pathlib import Path
 import logging
+import os
+import re
 from secrets import compare_digest
 
 from app.core.config import Settings, get_settings
@@ -29,8 +31,8 @@ settings = get_settings()
 settings.validate_api_runtime()
 
 app = FastAPI(
-    title="SEBI Circular Q&A Assistant API",
-    description="Educational API for querying official SEBI circulars with supersession awareness",
+    title="Citenza API",
+    description="Private document research API. [Corresponding source and licenses](/source-code).",
     version="0.1.0",
 )
 
@@ -114,6 +116,17 @@ app.include_router(research_router)
 def get_health() -> dict:
     """Liveness probe endpoint."""
     return {"status": "ok"}
+
+
+@app.get("/source-code", response_class=RedirectResponse, summary="Corresponding source and licenses")
+def get_source_code() -> RedirectResponse:
+    revision = os.environ.get("RENDER_GIT_COMMIT", "")
+    repository = "https://github.com/devgouravmax123/sebi-circular-rag-assistant"
+    if re.fullmatch(r"[a-f0-9]{40}", revision):
+        repository = f"{repository}/blob/{revision}/docs/source-code.md"
+    elif os.environ.get("RENDER") == "true":
+        raise HTTPException(503, "The release source revision is unavailable.")
+    return RedirectResponse(repository, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/v1/document-formats")
