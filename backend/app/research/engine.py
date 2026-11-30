@@ -81,9 +81,19 @@ def execute_research(request: ResearchRequest, documents: list[ResearchDocument]
     else:
         try:
             handler = handlers.get(mode, lambda step: workflows.excerpts(step.question, mode))
+            if mode == "experimental":
+                from app.research.experimental import ExperimentalResearch
+
+                experimental = ExperimentalResearch(ledger, documents, request.collection_id)
+                handler = lambda step: experimental.findings(step.question)
             for step in steps:
                 for item in handler(step):
                     findings.append(ResearchFinding(id=f"f{len(findings) + 1}", step_id=step.id, **item))
+            if mode == "experimental":
+                if experimental.clipped or experimental.graph.clipped:
+                    limits.append("The experimental passage or graph size limit was reached.")
+                if experimental.retrieval_limited:
+                    limits.append("The retrieval-pass budget was reached.")
         except LimitReached as exc:
             limits.append(str(exc))
     positive = any(item.status not in _ABSENT for item in findings)

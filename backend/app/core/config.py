@@ -97,6 +97,9 @@ class Settings(BaseModel):
     document_processing: Literal["pdf_legacy", "structured_v1"] = Field(
         default_factory=lambda: os.getenv("DOCUMENT_PROCESSING", "pdf_legacy"), validate_default=True)
     research_enabled: bool = Field(default_factory=lambda: os.getenv("RESEARCH_ENABLED", "false"), validate_default=True)
+    experimental_research_enabled: bool = Field(
+        default_factory=lambda: os.getenv("EXPERIMENTAL_RESEARCH_ENABLED", "false"), validate_default=True,
+    )
     # Phase 4 Reliability Hardening: LRU collection retrieval state cache capacity
     max_cached_collections: int = Field(default_factory=lambda: int(os.getenv("MAX_CACHED_COLLECTIONS", "5")))
     # Milestone 8: Authentication Configuration

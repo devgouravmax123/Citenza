@@ -38,8 +38,8 @@ def main():
     settings = get_settings()
     assert get_settings().synthesis_provider == "mock"
     profile = fixture["profile"]
-    assert profile in {"phase7", "phase8", "phase9", "phase10"}
-    database = {"phase9": "citenza_phase9_browser", "phase10": "citenza_phase10_browser"}.get(profile, "citenza_phase8_browser")
+    assert profile in {"phase7", "phase8", "phase9", "phase10", "phase11"}
+    database = f"citenza_{profile}_browser" if profile in {"phase9", "phase10", "phase11"} else "citenza_phase8_browser"
     assert settings.database_url.rsplit("/", 1) == ["postgresql+psycopg://sebi_api@127.0.0.1:5432", database]
     engine = get_api_repository_factory(settings).session_factory.kw["bind"]
     open_connections = peak = 0
@@ -76,7 +76,7 @@ def main():
         query = {"collection_id": collection, "query": "How long is archive retention for Nordic subscribers?"}
         timed(client, "/api/v1/query", query, headers, 1, check_ordinary)
         report["ordinary"] = timed(client, "/api/v1/query", query, headers, 20, check_ordinary)
-        if profile in {"phase8", "phase9", "phase10"}:
+        if profile in {"phase8", "phase9", "phase10", "phase11"}:
             from app.api.v1.research import _research_slot
 
             route = "/api/v1/research/v1"
@@ -88,13 +88,13 @@ def main():
                 ("extraction", {"fields": [{"name": "Deadline", "kind": "date"}]}),
             ):
                 report[mode] = timed(client, route, common | {"mode": mode} | extra, headers, 12, check_research)
-            if profile in {"phase9", "phase10"}:
+            if profile in {"phase9", "phase10", "phase11"}:
                 def check_current(reply):
                     assert reply["valid"] is True
 
                 before = version_queries
                 report["revalidate"] = timed(client, route + "/validate", common, headers, 12, check_current)
-                if profile == "phase10":
+                if profile in {"phase10", "phase11"}:
                     report["revalidate"]["version_selects_per_request"] = (version_queries - before) / 12
             assert _research_slot.acquire(blocking=False)
             try:
@@ -106,7 +106,21 @@ def main():
                     assert (report["occupied_research_slot_http"], report["ordinary_during_occupied_slot_http"]) == (503, 200)
             finally:
                 _research_slot.release()
-            if profile == "phase10":
+            if profile == "phase11":
+                enabled = fixture.get("experimental", False)
+                status = client.get(route + "/status").json()
+                assert status.get("experimental", False) is enabled
+                report["experimental_enabled"] = enabled
+                request = common | {"mode": "experimental", "objective": "What dependencies connect Cobalt Relay to other components?"}
+                if enabled:
+                    def check_experimental(reply):
+                        check_research(reply)
+                        assert any(row["method"] == "graph" and "Evening Clock" in row["excerpt"] for row in reply["evidence"])
+
+                    report["experimental_graph"] = timed(client, route, request, headers, 12, check_experimental)
+                elif hasattr(settings, "experimental_research_enabled"):
+                    assert client.post(route, json=request, headers=headers).status_code == 404
+            if profile in {"phase10", "phase11"}:
                 contention_samples = fixture.get("contention_samples", 32)
                 assert contention_samples in {12, 32}
 

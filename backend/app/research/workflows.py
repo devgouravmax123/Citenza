@@ -97,7 +97,7 @@ class ResearchWorkflows:
                 continue
             related = []
             if _kind(selected) == "equation":
-                related = self._equation_context(selected)
+                related = self.equation_context(selected)
             selected_passages.append(selected)
             yield dict(status="source_excerpt", label=doc.source.title, version_id=doc.source.version_id,
                        evidence_ids=self.ledger.add_many(selected, *related),
@@ -112,7 +112,7 @@ class ResearchWorkflows:
                     if conflict:
                         yield conflict
 
-    def _equation_context(self, selected):
+    def equation_context(self, selected):
         src = selected.document
         index = src.chunks.index(selected.chunk)
         section = selected.chunk.metadata.get("section_index")

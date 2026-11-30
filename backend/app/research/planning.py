@@ -67,6 +67,8 @@ def research_plan(request: ResearchRequest):
         labels = [request.objective.strip() or "Check comparable source statements"]
     elif mode == "summary":
         labels = ["Document overview"]
+    elif mode == "experimental" and re.match(r"^\s*(?:calculate|evaluate|equivalence)\s*:", request.objective, re.I):
+        labels = [request.objective.strip()]
     else:
         labels = request.dimensions or planned.parts or (request.objective.strip(),)
     labels = list(dict.fromkeys(label for label in labels if label))

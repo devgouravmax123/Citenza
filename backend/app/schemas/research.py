@@ -9,7 +9,7 @@ from app.schemas.source_locator import SourceLocator
 
 ResearchMode = Literal[
     "auto", "question", "summary", "deep_research", "comparison", "claim_verification",
-    "contradictions", "version_comparison", "extraction", "gaps", "report",
+    "contradictions", "version_comparison", "extraction", "gaps", "report", "experimental",
 ]
 FieldKind = Literal["text", "entity", "date", "quantity", "definition", "requirement", "reference"]
 SourceId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_.-]+$", max_length=96)]
@@ -52,7 +52,7 @@ class ResearchRequest(ResearchModel):
     def check_scope(self):
         if len({(ref.document_id, ref.version_id) for ref in self.sources}) != len(self.sources):
             raise ValueError("Select each source once.")
-        if not self.objective.strip() and self.mode in {"auto", "question", "deep_research", "claim_verification", "report"}:
+        if not self.objective.strip() and self.mode in {"auto", "question", "deep_research", "claim_verification", "report", "experimental"}:
             raise ValueError("Enter a research objective.")
         return self
 
@@ -94,7 +94,8 @@ class ResearchEvidence(ResearchModel):
     excerpt: str
     locator: SourceLocator
     element_type: str
-    method: Literal["lexical", "source_order", "version_diff"]
+    method: Literal["lexical", "source_order", "version_diff", "graph", "hierarchy", "structured"]
+    figure_region: SourceLocator | None = Field(None, exclude_if=lambda region: region is None)
     start_char: int
     end_char: int
 
@@ -111,7 +112,7 @@ class ResearchFinding(ResearchModel):
         "source_excerpt", "supported", "contradicted", "partially_supported", "conflicting",
         "insufficient", "not_found", "unavailable", "direct_conflict", "apparent_conflict",
         "different_scope", "superseded", "incomparable", "added", "removed", "modified",
-        "reordered", "extracted", "author_stated_gap", "corpus_gap", "unanswered",
+        "reordered", "extracted", "calculated", "author_stated_gap", "corpus_gap", "unanswered",
     ]
     label: str
     note: str = ""

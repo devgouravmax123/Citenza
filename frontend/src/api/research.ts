@@ -7,6 +7,7 @@ export const researchModes = [
   ['claim_verification', 'Verify a claim'], ['contradictions', 'Investigate conflicts'],
   ['version_comparison', 'Compare versions'], ['extraction', 'Extract fields'],
   ['gaps', 'Research gaps'], ['report', 'Research report'],
+  ['experimental', 'Experimental evidence discovery'],
 ] as const;
 export type ResearchMode = typeof researchModes[number][0];
 export type FieldKind = 'text' | 'entity' | 'date' | 'quantity' | 'definition' | 'requirement' | 'reference';
@@ -36,6 +37,7 @@ export interface ResearchEvidence extends VersionRef {
   id: string;
   excerpt: string;
   locator: SourceLocator;
+  figure_region?: SourceLocator | null;
 }
 export interface ResearchFinding {
   id: string;
@@ -79,7 +81,7 @@ async function request<T>(path: string, signal: AbortSignal, token?: string, bod
 }
 
 export function fetchResearchStatus(signal: AbortSignal) {
-  return request<{ enabled: boolean }>('/status', signal);
+  return request<{ enabled: boolean; experimental?: boolean }>('/status', signal);
 }
 
 export function fetchResearchSources(scope: ResearchScope, offset: number, token: string, signal: AbortSignal) {

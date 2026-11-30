@@ -44,14 +44,17 @@ function AssistantMain() {
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [conversationTitle, setConversationTitle] = useState('');
   const [composerVersion, setComposerVersion] = useState(0);
-  const [researchEnabled, setResearchEnabled] = useState(false);
+  const [researchCapabilities, setResearchCapabilities] = useState({ enabled: false, experimental: false });
+  const researchEnabled = researchCapabilities.enabled;
   const [showAdvancedResearch, setShowAdvancedResearch] = useState(false);
   const researchToken = isAuthenticated ? token : guestToken;
   useEffect(() => {
     if (activeTab !== 'research' || !researchToken) return;
     const controller = new AbortController();
     import('./api/research').then(api => api.fetchResearchStatus(controller.signal))
-      .then(status => { if (!controller.signal.aborted) setResearchEnabled(status.enabled); })
+      .then(status => {
+        if (!controller.signal.aborted) setResearchCapabilities({ enabled: status.enabled, experimental: !!status.experimental });
+      })
       .catch(() => undefined);
     return () => controller.abort();
   }, [activeTab, researchToken]);
@@ -330,6 +333,7 @@ function AssistantMain() {
 
             {showAdvancedResearch && researchEnabled && researchToken ? <Suspense fallback={<p role="status">Opening research…</p>}>
               <AdvancedResearch key={composerVersion} token={researchToken} workspaceId={activeWorkspaceId}
+                experimental={researchCapabilities.experimental}
                 collectionId={selectedCollectionId} collections={combinedCollections} selectCollection={setSelectedCollectionId} />
             </Suspense> : <>
             {/* Main Search and Configuration Form */}

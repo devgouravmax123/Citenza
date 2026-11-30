@@ -1,0 +1,302 @@
+{
+  "scope": "Disjoint synthetic local fixtures and the pinned canonical mock replay",
+  "test_counts": {
+    "backend_passed": 1133,
+    "backend_warnings": 3,
+    "frontend_passed": 77,
+    "typescript_passed": true,
+    "vite_production_build_passed": true
+  },
+  "schema_revision": "0014_consumer_status",
+  "runtime": {
+    "phase10_baseline": {
+      "startup_ms": 19312.01,
+      "profile": "phase11",
+      "ordinary": {
+        "samples": 20,
+        "p50_ms": 260.95,
+        "p95_ms": 348.89,
+        "max_response_bytes": 3784
+      },
+      "deep_research": {
+        "samples": 12,
+        "p50_ms": 202.43,
+        "p95_ms": 579.22,
+        "max_response_bytes": 4769
+      },
+      "comparison": {
+        "samples": 12,
+        "p50_ms": 195.93,
+        "p95_ms": 291.32,
+        "max_response_bytes": 2777
+      },
+      "extraction": {
+        "samples": 12,
+        "p50_ms": 203.25,
+        "p95_ms": 299.76,
+        "max_response_bytes": 2208
+      },
+      "revalidate": {
+        "samples": 12,
+        "p50_ms": 104.39,
+        "p95_ms": 202.22,
+        "max_response_bytes": 14,
+        "version_selects_per_request": 1
+      },
+      "occupied_research_slot_http": 503,
+      "ordinary_during_occupied_slot_http": 200,
+      "experimental_enabled": false,
+      "contention": {
+        "clients": 4,
+        "samples": 32,
+        "status_counts": {
+          "200": 32
+        },
+        "unexpected_status_counts": {},
+        "accepted_per_second": 2.06,
+        "accepted_p95_ms": 6100.2
+      },
+      "peak_pg_connections_in_use": 4,
+      "peak_api_rss_mib": 129.23
+    },
+    "phase11_disabled": {
+      "startup_ms": 17407.77,
+      "profile": "phase11",
+      "ordinary": {
+        "samples": 20,
+        "p50_ms": 246.81,
+        "p95_ms": 391.13,
+        "max_response_bytes": 3784
+      },
+      "deep_research": {
+        "samples": 12,
+        "p50_ms": 289.5,
+        "p95_ms": 362.99,
+        "max_response_bytes": 4769
+      },
+      "comparison": {
+        "samples": 12,
+        "p50_ms": 200.54,
+        "p95_ms": 303.47,
+        "max_response_bytes": 2777
+      },
+      "extraction": {
+        "samples": 12,
+        "p50_ms": 200.67,
+        "p95_ms": 396.57,
+        "max_response_bytes": 2208
+      },
+      "revalidate": {
+        "samples": 12,
+        "p50_ms": 105.3,
+        "p95_ms": 200.63,
+        "max_response_bytes": 14,
+        "version_selects_per_request": 1
+      },
+      "occupied_research_slot_http": 503,
+      "ordinary_during_occupied_slot_http": 200,
+      "experimental_enabled": false,
+      "contention": {
+        "clients": 4,
+        "samples": 32,
+        "status_counts": {
+          "200": 32
+        },
+        "unexpected_status_counts": {},
+        "accepted_per_second": 3.2,
+        "accepted_p95_ms": 2204.46
+      },
+      "peak_pg_connections_in_use": 4,
+      "peak_api_rss_mib": 129.86
+    },
+    "phase11_enabled": {
+      "startup_ms": 16506.54,
+      "profile": "phase11",
+      "ordinary": {
+        "samples": 20,
+        "p50_ms": 224.4,
+        "p95_ms": 323.22,
+        "max_response_bytes": 3784
+      },
+      "deep_research": {
+        "samples": 12,
+        "p50_ms": 200.13,
+        "p95_ms": 429.46,
+        "max_response_bytes": 4769
+      },
+      "comparison": {
+        "samples": 12,
+        "p50_ms": 200.84,
+        "p95_ms": 202.73,
+        "max_response_bytes": 2776
+      },
+      "extraction": {
+        "samples": 12,
+        "p50_ms": 198.93,
+        "p95_ms": 202.1,
+        "max_response_bytes": 2207
+      },
+      "revalidate": {
+        "samples": 12,
+        "p50_ms": 100.59,
+        "p95_ms": 190.99,
+        "max_response_bytes": 14,
+        "version_selects_per_request": 1
+      },
+      "occupied_research_slot_http": 503,
+      "ordinary_during_occupied_slot_http": 200,
+      "experimental_enabled": true,
+      "experimental_graph": {
+        "samples": 12,
+        "p50_ms": 200.77,
+        "p95_ms": 297.74,
+        "max_response_bytes": 3018
+      },
+      "contention": {
+        "clients": 4,
+        "samples": 32,
+        "status_counts": {
+          "200": 32
+        },
+        "unexpected_status_counts": {},
+        "accepted_per_second": 3.2,
+        "accepted_p95_ms": 2305.96
+      },
+      "peak_pg_connections_in_use": 4,
+      "peak_api_rss_mib": 129.46
+    }
+  },
+  "worker": {
+    "cpus": 2,
+    "cgroup_limit_mib": 768,
+    "peak_cgroup_bytes": 568610816,
+    "peak_parser_rss_mib": 138.0703125,
+    "observed_min_completed_job_ms": 907.8,
+    "observed_max_completed_job_ms": 10292.9,
+    "held_out_figure": {
+      "processing_ms": 1057.93,
+      "input_bytes": 63914,
+      "chunk_json_bytes": 631,
+      "extracted_targets": 1,
+      "expected_targets": 1,
+      "locator_correct": true,
+      "recall_at_1": true,
+      "recall_at_3": true,
+      "recall_at_5": true,
+      "error": null,
+      "image_caption_associated": true
+    },
+    "structured_targets": {
+      "development": {
+        "expected": 18,
+        "extracted": 18,
+        "document_locators": 13,
+        "documents": 13
+      },
+      "held_out": {
+        "expected": 18,
+        "extracted": 18,
+        "document_locators": 13,
+        "documents": 13
+      }
+    },
+    "api_and_worker_pip_check_passed": true,
+    "english_ocr_data_available": true,
+    "cached_dependency_and_public_model_layers_reused": true
+  },
+  "browser": {
+    "checks": [
+      "empty guest workspace and physical upload to indexed",
+      "API feature guard and cross-guest evidence isolation",
+      "two-hop source discovery with original version links",
+      "checksum-verified PDF preview with distinct figure region and keyboard focus return",
+      "exact arithmetic with clear attribution and conservative domain rejection",
+      "ordinary lexical workflow and supported Advanced Research with experiments off",
+      "guest erasure revokes experimental sources"
+    ],
+    "provider_requests": 0,
+    "upload_to_ready_ms": 8603,
+    "axe": {
+      "passes": 25,
+      "violations": []
+    },
+    "passed": true
+  },
+  "version_replacement": {
+    "old_graph_previously_visible": true,
+    "pinned_old_graph_http": 404,
+    "stale_export_revalidation_http": 404,
+    "latest_version_selected": true,
+    "no_reused_graph_evidence": true,
+    "provider_requests": 0
+  },
+  "erasure": {
+    "active_guests": 0,
+    "pending_erasure": 0,
+    "completed_erasure": 17,
+    "documents": 0,
+    "versions": 0,
+    "guest_collections": 0,
+    "system_collections": 5,
+    "jobs": 0,
+    "upload_files": 0,
+    "index_files": 0
+  },
+  "canonical_mock_replay": {
+    "stable": {
+      "tp": 16,
+      "fp": 2,
+      "fn": 0,
+      "tn": 29,
+      "label_hits": 32,
+      "citations": 53,
+      "valid_citations": 53,
+      "rejected": 0,
+      "answers_with_citations": 29,
+      "answers_with_label_hits": 26,
+      "provider_failures": 0,
+      "fact_labeled_questions": 31,
+      "all_fact_phrases_found": 15,
+      "fact_phrases": 62,
+      "fact_phrases_found": 32,
+      "abstention_precision": 0.8888888888888888,
+      "abstention_recall": 1.0,
+      "mock_provider_calls": 29,
+      "median_prompt_utf8_bytes": 2096,
+      "max_prompt_utf8_bytes": 10129,
+      "mock_synthesis_p50_ms": 0.34050000249408185,
+      "api_p50_ms": 25.30710000428371,
+      "api_p95_ms": 114.99579998780973
+    },
+    "adaptive": {
+      "tp": 16,
+      "fp": 0,
+      "fn": 0,
+      "tn": 31,
+      "label_hits": 34,
+      "citations": 55,
+      "valid_citations": 55,
+      "rejected": 0,
+      "answers_with_citations": 31,
+      "answers_with_label_hits": 28,
+      "provider_failures": 0,
+      "fact_labeled_questions": 31,
+      "all_fact_phrases_found": 16,
+      "fact_phrases": 62,
+      "fact_phrases_found": 34,
+      "abstention_precision": 1.0,
+      "abstention_recall": 1.0,
+      "mock_provider_calls": 31,
+      "median_prompt_utf8_bytes": 2096,
+      "max_prompt_utf8_bytes": 10129,
+      "mock_synthesis_p50_ms": 0.32079999800771475,
+      "api_p50_ms": 29.473799979314208,
+      "api_p95_ms": 118.97440001484938
+    }
+  },
+  "production_frontend_phase11_fixture_marker_matches": 0,
+  "live_provider_calls": 0,
+  "live_provider_tokens": 0,
+  "hosted_deployments": 0,
+  "incremental_paid_resources": 0
+}

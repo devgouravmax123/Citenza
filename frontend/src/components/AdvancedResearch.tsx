@@ -13,6 +13,7 @@ type Props = {
   workspaceId?: string | null;
   collectionId: string;
   collections: CollectionSummary[];
+  experimental?: boolean;
   selectCollection: (id: string) => void;
 };
 
@@ -33,9 +34,10 @@ const modeHelp: Record<ResearchMode, string> = {
   extraction: 'Collect structured values with their original units and source locations.',
   gaps: 'Find stated limitations and questions the selected sources leave open.',
   report: 'Prepare a structured report with linked excerpts and limitations.',
+  experimental: 'Find related source excerpts, sections, equations or figures. Caption and OCR results provide text evidence. Enter Calculate: 3 * (2 + 1) for arithmetic on your input.',
 };
 
-export default function AdvancedResearch({ token, workspaceId, collectionId, collections, selectCollection }: Props) {
+export default function AdvancedResearch({ token, workspaceId, collectionId, collections, selectCollection, experimental }: Props) {
   const [mode, setMode] = useState<ResearchMode>('deep_research');
   const [objective, setObjective] = useState('');
   const [dimensions, setDimensions] = useState('');
@@ -49,7 +51,7 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
   const [error, setError] = useState('');
   const [result, setResult] = useState<ResearchResult | null>(null);
   const [activeEvidence, setActiveEvidence] = useState<string>();
-  const [showOriginal, setShowOriginal] = useState(false);
+  const [original, setOriginal] = useState<'page' | 'figure' | null>(null);
   const [actionStatus, setActionStatus] = useState('');
   const [printText, setPrintText] = useState('');
   const pendingAction = useRef<AbortController | null>(null);
@@ -83,7 +85,7 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       const { signal } = current;
       validateResearch(result, token, signal).catch(() => {
         if (!signal.aborted) {
-          setShowOriginal(false);
+          setOriginal(null);
           setPrintText('');
           setActiveEvidence(undefined);
           setResult(null);
@@ -111,7 +113,7 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
     setPending(false);
     setResult(null);
     setActiveEvidence(undefined);
-    setShowOriginal(false);
+    setOriginal(null);
     setActionStatus('');
     setPrintText('');
     setError('');
@@ -126,7 +128,7 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       const [name, kind = 'text'] = line.split(':').map(item => item.trim());
       return { name, kind: kind as FieldKind };
     }) : [];
-    const dimensionsList = ['comparison', 'gaps', 'deep_research', 'report'].includes(mode) ? inputs(dimensions) : [];
+    const dimensionsList = ['comparison', 'gaps', 'deep_research', 'report', 'experimental'].includes(mode) ? inputs(dimensions) : [];
     if (chosen.length < 1 || (mode === 'version_comparison' && chosen.length !== 2)) {
       setError(mode === 'version_comparison' ? 'Choose an older and a newer version.' : 'Choose at least one document.');
       return;
@@ -166,7 +168,7 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       await validateResearch(result, token, controller.signal);
     } catch {
       if (!controller.signal.aborted) {
-        setShowOriginal(false);
+        setOriginal(null);
         setPrintText('');
         setActiveEvidence(undefined);
         setResult(null);
@@ -191,7 +193,7 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       void withCurrentSources(() => {
         citationOpener.current = opener;
         setActiveEvidence(id);
-        setShowOriginal(false);
+        setOriginal(null);
         sourceHeading.current?.focus();
       });
     }}>
@@ -229,14 +231,15 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       </label>
       <label className="field-label">Research mode
         <select value={mode} onChange={event => { clear(); setMode(event.target.value as ResearchMode); setSelected([]); }}>
-          {researchModes.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          {researchModes.filter(([id]) => id !== 'experimental' || experimental)
+            .map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
       <p className="form-note">{modeHelp[mode]}</p>
       <label className="field-label">{mode === 'claim_verification' ? 'Claim to verify' : 'Research objective'}
         <textarea rows={3} value={objective} maxLength={1000} onChange={event => setObjective(event.target.value)} />
       </label>
-      {['comparison', 'gaps', 'deep_research', 'report'].includes(mode) && <label className="field-label">
+      {['comparison', 'gaps', 'deep_research', 'report', 'experimental'].includes(mode) && <label className="field-label">
         {mode === 'comparison' || mode === 'gaps' ? 'Comparison dimensions' : 'Subquestions'}
         <textarea rows={2} maxLength={550} value={dimensions} onChange={event => setDimensions(event.target.value)}
           placeholder="Optional, one per line" />
@@ -328,11 +331,15 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       <blockquote>{evidence.excerpt}</blockquote>
       {evidence.locator.limitation && <p>{evidence.locator.limitation}</p>}
       {evidence.locator.format === 'pdf' && evidence.locator.page && evidenceSource.sha256 && <button
-        type="button" className="button button-outlined" onClick={() => void withCurrentSources(() => setShowOriginal(true))}>Preview cited page</button>}
-      {showOriginal && evidence.locator.page && <Suspense fallback={<p role="status">Opening PDF viewer…</p>}>
+        type="button" className="button button-outlined" onClick={() => void withCurrentSources(() => setOriginal('page'))}>Preview cited page</button>}
+      {evidence.figure_region?.bbox && evidenceSource.sha256 && <button type="button" className="button button-outlined"
+        onClick={() => void withCurrentSources(() => setOriginal('figure'))}>Preview figure region</button>}
+      {original && evidence.locator.page && <Suspense fallback={<p role="status">Opening PDF viewer…</p>}>
         <PdfPreview key={evidence.id} collectionId={collectionId} workspaceId={workspaceId} documentId={evidence.document_id}
-          page={evidence.locator.page} locator={evidence.locator} checksum={evidenceSource.sha256} excerpt={evidence.excerpt}
-          title={evidenceSource.title} token={token} onClose={() => setShowOriginal(false)} />
+          page={evidence.locator.page} locator={original === 'figure' ? evidence.figure_region : evidence.locator}
+          checksum={evidenceSource.sha256} excerpt={evidence.excerpt}
+          highlightDescription={original === 'figure' ? 'Highlighted image region from the indexed figure.' : undefined}
+          title={evidenceSource.title} token={token} onClose={() => setOriginal(null)} />
       </Suspense>}
     </aside>}
     </div>

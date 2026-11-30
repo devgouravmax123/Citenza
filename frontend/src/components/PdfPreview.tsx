@@ -18,13 +18,14 @@ type PdfPreviewProps = {
   locator?: SourceLocator | null;
   checksum?: string | null;
   excerpt?: string;
+  highlightDescription?: string;
   onClose: () => void;
 };
 
 const maxPreviewBytes = 30 * 1024 * 1024;
 
 export default function PdfPreview({ workspaceId, collectionId, documentId, token, title, page,
-  locator, checksum, excerpt, onClose }: PdfPreviewProps) {
+  locator, checksum, excerpt, highlightDescription = 'Highlighted region from the indexed source.', onClose }: PdfPreviewProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const citedPage = Number.isSafeInteger(page) && page > 0 ? page : 1;
@@ -164,7 +165,7 @@ export default function PdfPreview({ workspaceId, collectionId, documentId, toke
       </> : <p role="status" className="state-panel">Loading authorized PDF…</p>}
       {excerpt && <div className="pdf-excerpt"><h3>Cited excerpt</h3><blockquote>{excerpt}</blockquote>
         {state.pdf && !viewError && !layingOut && pageNumber === citedPage && <p>{highlight
-          ? 'Highlighted region from the indexed source.'
+          ? highlightDescription
           : 'The cited page is shown. Verified highlight coordinates are unavailable for this source.'}</p>}
       </div>}
     </div>

@@ -1,0 +1,2580 @@
+{
+  "development": {
+    "strategies": {
+      "stable_bm25": {
+        "recall_at_1": 0.625,
+        "recall_at_3": 0.625,
+        "recall_at_4": 0.625,
+        "mrr": 0.75,
+        "ndcg_at_4": 0.6532867981913646,
+        "positive_cases": 4,
+        "negative_cases": 1,
+        "negatives_without_candidates": 1,
+        "by_category_recall_at_3": {
+          "graph": 0.5,
+          "hierarchy": 0.0,
+          "visual": 1.0,
+          "mathematics": 1.0
+        },
+        "p50_ms": 0.03689998993650079,
+        "p95_ms": 0.3538000164553523
+      },
+      "lexical": {
+        "recall_at_1": 0.375,
+        "recall_at_3": 0.375,
+        "recall_at_4": 0.375,
+        "mrr": 0.5,
+        "ndcg_at_4": 0.4032867981913646,
+        "positive_cases": 4,
+        "negative_cases": 1,
+        "negatives_without_candidates": 1,
+        "by_category_recall_at_3": {
+          "graph": 0.5,
+          "hierarchy": 0.0,
+          "visual": 1.0,
+          "mathematics": 0.0
+        },
+        "p50_ms": 0.12059998698532581,
+        "p95_ms": 0.2875999780371785
+      },
+      "graph": {
+        "recall_at_1": 0.125,
+        "recall_at_3": 0.25,
+        "recall_at_4": 0.25,
+        "mrr": 0.25,
+        "ndcg_at_4": 0.25,
+        "positive_cases": 4,
+        "negative_cases": 1,
+        "negatives_without_candidates": 1,
+        "by_category_recall_at_3": {
+          "graph": 1.0,
+          "hierarchy": 0.0,
+          "visual": 0.0,
+          "mathematics": 0.0
+        },
+        "p50_ms": 0.10010000551119447,
+        "p95_ms": 0.2865999995265156
+      },
+      "hierarchy": {
+        "recall_at_1": 0.375,
+        "recall_at_3": 0.375,
+        "recall_at_4": 0.375,
+        "mrr": 0.5,
+        "ndcg_at_4": 0.4032867981913646,
+        "positive_cases": 4,
+        "negative_cases": 1,
+        "negatives_without_candidates": 1,
+        "by_category_recall_at_3": {
+          "graph": 0.5,
+          "hierarchy": 1.0,
+          "visual": 0.0,
+          "mathematics": 0.0
+        },
+        "p50_ms": 0.11500000255182385,
+        "p95_ms": 0.16319999122060835
+      },
+      "structured": {
+        "recall_at_1": 0.5,
+        "recall_at_3": 0.5,
+        "recall_at_4": 0.5,
+        "mrr": 0.5,
+        "ndcg_at_4": 0.5,
+        "positive_cases": 4,
+        "negative_cases": 1,
+        "negatives_without_candidates": 1,
+        "by_category_recall_at_3": {
+          "graph": 0.0,
+          "hierarchy": 0.0,
+          "visual": 1.0,
+          "mathematics": 1.0
+        },
+        "p50_ms": 0.2678999735508114,
+        "p95_ms": 1.116700004786253
+      },
+      "fusion": {
+        "recall_at_1": 0.875,
+        "recall_at_3": 1.0,
+        "recall_at_4": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_4": 1.0,
+        "positive_cases": 4,
+        "negative_cases": 1,
+        "negatives_without_candidates": 1,
+        "by_category_recall_at_3": {
+          "graph": 1.0,
+          "hierarchy": 1.0,
+          "visual": 1.0,
+          "mathematics": 1.0
+        },
+        "p50_ms": 0.1996999781113118,
+        "p95_ms": 0.5660999740939587
+      },
+      "routed": {
+        "recall_at_1": 0.875,
+        "recall_at_3": 1.0,
+        "recall_at_4": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_4": 1.0,
+        "positive_cases": 4,
+        "negative_cases": 1,
+        "negatives_without_candidates": 1,
+        "by_category_recall_at_3": {
+          "graph": 1.0,
+          "hierarchy": 1.0,
+          "visual": 1.0,
+          "mathematics": 1.0
+        },
+        "p50_ms": 0.15089998487383127,
+        "p95_ms": 0.3459999861661345
+      }
+    },
+    "cases": {
+      "stable_bm25": [
+        {
+          "id": "dev_graph",
+          "category": "graph",
+          "selected": [
+            "d1"
+          ],
+          "gold": [
+            "d1",
+            "d2"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 0.5,
+            "recall_at_4": 0.5,
+            "mrr": 1.0,
+            "ndcg_at_4": 0.6131471927654584
+          }
+        },
+        {
+          "id": "dev_hierarchy",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "d3"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "dev_figure",
+          "category": "visual",
+          "selected": [
+            "d5"
+          ],
+          "gold": [
+            "d5"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_equation",
+          "category": "mathematics",
+          "selected": [
+            "d6"
+          ],
+          "gold": [
+            "d6"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_denied",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "lexical": [
+        {
+          "id": "dev_graph",
+          "category": "graph",
+          "selected": [
+            "d1"
+          ],
+          "gold": [
+            "d1",
+            "d2"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 0.5,
+            "recall_at_4": 0.5,
+            "mrr": 1.0,
+            "ndcg_at_4": 0.6131471927654584
+          }
+        },
+        {
+          "id": "dev_hierarchy",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "d3"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "dev_figure",
+          "category": "visual",
+          "selected": [
+            "d5"
+          ],
+          "gold": [
+            "d5"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_equation",
+          "category": "mathematics",
+          "selected": [],
+          "gold": [
+            "d6"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "dev_denied",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "graph": [
+        {
+          "id": "dev_graph",
+          "category": "graph",
+          "selected": [
+            "d1",
+            "d2"
+          ],
+          "gold": [
+            "d1",
+            "d2"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_hierarchy",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "d3"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "dev_figure",
+          "category": "visual",
+          "selected": [],
+          "gold": [
+            "d5"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "dev_equation",
+          "category": "mathematics",
+          "selected": [],
+          "gold": [
+            "d6"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "dev_denied",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "hierarchy": [
+        {
+          "id": "dev_graph",
+          "category": "graph",
+          "selected": [
+            "d1",
+            "d3"
+          ],
+          "gold": [
+            "d1",
+            "d2"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 0.5,
+            "recall_at_4": 0.5,
+            "mrr": 1.0,
+            "ndcg_at_4": 0.6131471927654584
+          }
+        },
+        {
+          "id": "dev_hierarchy",
+          "category": "hierarchy",
+          "selected": [
+            "d3",
+            "d1"
+          ],
+          "gold": [
+            "d3"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_figure",
+          "category": "visual",
+          "selected": [],
+          "gold": [
+            "d5"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "dev_equation",
+          "category": "mathematics",
+          "selected": [],
+          "gold": [
+            "d6"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "dev_denied",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "structured": [
+        {
+          "id": "dev_graph",
+          "category": "graph",
+          "selected": [],
+          "gold": [
+            "d1",
+            "d2"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "dev_hierarchy",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "d3"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "dev_figure",
+          "category": "visual",
+          "selected": [
+            "d5"
+          ],
+          "gold": [
+            "d5"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_equation",
+          "category": "mathematics",
+          "selected": [
+            "d6"
+          ],
+          "gold": [
+            "d6"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_denied",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "fusion": [
+        {
+          "id": "dev_graph",
+          "category": "graph",
+          "selected": [
+            "d1",
+            "d2",
+            "d3"
+          ],
+          "gold": [
+            "d1",
+            "d2"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_hierarchy",
+          "category": "hierarchy",
+          "selected": [
+            "d3",
+            "d1"
+          ],
+          "gold": [
+            "d3"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_figure",
+          "category": "visual",
+          "selected": [
+            "d5"
+          ],
+          "gold": [
+            "d5"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_equation",
+          "category": "mathematics",
+          "selected": [
+            "d6"
+          ],
+          "gold": [
+            "d6"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_denied",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "routed": [
+        {
+          "id": "dev_graph",
+          "category": "graph",
+          "selected": [
+            "d1",
+            "d2"
+          ],
+          "gold": [
+            "d1",
+            "d2"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_hierarchy",
+          "category": "hierarchy",
+          "selected": [
+            "d3",
+            "d1"
+          ],
+          "gold": [
+            "d3"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_figure",
+          "category": "visual",
+          "selected": [
+            "d5"
+          ],
+          "gold": [
+            "d5"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_equation",
+          "category": "mathematics",
+          "selected": [
+            "d6"
+          ],
+          "gold": [
+            "d6"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "dev_denied",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ]
+    },
+    "graph": {
+      "schema": "source_graph_v1",
+      "edges": 2,
+      "gold_edges": 2,
+      "matched_edges": 2,
+      "nodes": 3,
+      "gold_nodes": 3,
+      "matched_nodes": 3,
+      "build_ms_traced": 0.6635999889113009,
+      "peak_index_python_allocation_bytes": 6954,
+      "durable_artifact_bytes": 0,
+      "traversals": [
+        {
+          "id": "dev_graph",
+          "returned": 2,
+          "gold": 2,
+          "matched": 2,
+          "traversal_ms": 0.016300007700920105
+        }
+      ]
+    },
+    "pipeline": {
+      "matches": 6,
+      "evidence_spans": 6,
+      "well_scoped": 6,
+      "answerable_without_evidence": 0,
+      "negative_abstentions": 1,
+      "calculations": [
+        {
+          "id": "dev_math",
+          "correct": true
+        }
+      ],
+      "retrieval_passes_median": 1.0,
+      "retrieval_passes_max": 3
+    }
+  },
+  "held_out": {
+    "strategies": {
+      "stable_bm25": {
+        "recall_at_1": 0.5,
+        "recall_at_3": 0.7083333333333334,
+        "recall_at_4": 0.7083333333333334,
+        "mrr": 0.6666666666666666,
+        "ndcg_at_4": 0.6681485467338333,
+        "positive_cases": 12,
+        "negative_cases": 3,
+        "negatives_without_candidates": 2,
+        "by_category_recall_at_3": {
+          "graph": 0.8333333333333334,
+          "hierarchy": 0.0,
+          "visual": 1.0,
+          "mathematics": 1.0,
+          "table": 1.0,
+          "comparison": 1.0
+        },
+        "p50_ms": 0.053000025218352675,
+        "p95_ms": 0.10049997945316136
+      },
+      "lexical": {
+        "recall_at_1": 0.4166666666666667,
+        "recall_at_3": 0.625,
+        "recall_at_4": 0.625,
+        "mrr": 0.5833333333333334,
+        "ndcg_at_4": 0.5848152134004999,
+        "positive_cases": 12,
+        "negative_cases": 3,
+        "negatives_without_candidates": 2,
+        "by_category_recall_at_3": {
+          "graph": 0.8333333333333334,
+          "hierarchy": 0.0,
+          "visual": 1.0,
+          "mathematics": 0.5,
+          "table": 1.0,
+          "comparison": 1.0
+        },
+        "p50_ms": 0.3640000068116933,
+        "p95_ms": 0.46499999007210135
+      },
+      "graph": {
+        "recall_at_1": 0.08333333333333333,
+        "recall_at_3": 0.16666666666666666,
+        "recall_at_4": 0.16666666666666666,
+        "mrr": 0.16666666666666666,
+        "ndcg_at_4": 0.16666666666666666,
+        "positive_cases": 12,
+        "negative_cases": 3,
+        "negatives_without_candidates": 3,
+        "by_category_recall_at_3": {
+          "graph": 0.6666666666666666,
+          "hierarchy": 0.0,
+          "visual": 0.0,
+          "mathematics": 0.0,
+          "table": 0.0,
+          "comparison": 0.0
+        },
+        "p50_ms": 0.19829999655485153,
+        "p95_ms": 0.3265999839641154
+      },
+      "hierarchy": {
+        "recall_at_1": 0.5416666666666666,
+        "recall_at_3": 0.625,
+        "recall_at_4": 0.625,
+        "mrr": 0.6666666666666666,
+        "ndcg_at_4": 0.6277389984928038,
+        "positive_cases": 12,
+        "negative_cases": 3,
+        "negatives_without_candidates": 3,
+        "by_category_recall_at_3": {
+          "graph": 0.5,
+          "hierarchy": 1.0,
+          "visual": 0.5,
+          "mathematics": 0.0,
+          "table": 1.0,
+          "comparison": 1.0
+        },
+        "p50_ms": 0.3316999936942011,
+        "p95_ms": 0.502900016726926
+      },
+      "structured": {
+        "recall_at_1": 0.4583333333333333,
+        "recall_at_3": 0.4583333333333333,
+        "recall_at_4": 0.4583333333333333,
+        "mrr": 0.5,
+        "ndcg_at_4": 0.4677622660637882,
+        "positive_cases": 12,
+        "negative_cases": 3,
+        "negatives_without_candidates": 3,
+        "by_category_recall_at_3": {
+          "graph": 0.0,
+          "hierarchy": 0.0,
+          "visual": 1.0,
+          "mathematics": 1.0,
+          "table": 1.0,
+          "comparison": 0.5
+        },
+        "p50_ms": 0.32419999479316175,
+        "p95_ms": 0.593400007346645
+      },
+      "fusion": {
+        "recall_at_1": 0.7916666666666666,
+        "recall_at_3": 1.0,
+        "recall_at_4": 1.0,
+        "mrr": 0.9444444444444444,
+        "ndcg_at_4": 0.9516433990956823,
+        "positive_cases": 12,
+        "negative_cases": 3,
+        "negatives_without_candidates": 3,
+        "by_category_recall_at_3": {
+          "graph": 1.0,
+          "hierarchy": 1.0,
+          "visual": 1.0,
+          "mathematics": 1.0,
+          "table": 1.0,
+          "comparison": 1.0
+        },
+        "p50_ms": 0.8745999948587269,
+        "p95_ms": 1.0581999958958477
+      },
+      "routed": {
+        "recall_at_1": 0.7083333333333334,
+        "recall_at_3": 0.875,
+        "recall_at_4": 0.9166666666666666,
+        "mrr": 0.8611111111111112,
+        "ndcg_at_4": 0.8647679429448374,
+        "positive_cases": 12,
+        "negative_cases": 3,
+        "negatives_without_candidates": 3,
+        "by_category_recall_at_3": {
+          "graph": 0.8333333333333334,
+          "hierarchy": 0.6666666666666666,
+          "visual": 1.0,
+          "mathematics": 1.0,
+          "table": 1.0,
+          "comparison": 1.0
+        },
+        "p50_ms": 0.6003000016789883,
+        "p95_ms": 0.8692000119481236
+      }
+    },
+    "cases": {
+      "stable_bm25": [
+        {
+          "id": "held_two_step",
+          "category": "graph",
+          "selected": [
+            "h11",
+            "h9",
+            "h2"
+          ],
+          "gold": [
+            "h10",
+            "h9"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.5,
+            "recall_at_4": 0.5,
+            "mrr": 0.5,
+            "ndcg_at_4": 0.38685280723454163
+          }
+        },
+        {
+          "id": "held_cross_doc",
+          "category": "graph",
+          "selected": [
+            "h14",
+            "h10",
+            "h2"
+          ],
+          "gold": [
+            "h10",
+            "h14"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_definition",
+          "category": "graph",
+          "selected": [
+            "h10",
+            "h12",
+            "h9"
+          ],
+          "gold": [
+            "h12"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 0.5,
+            "ndcg_at_4": 0.6309297535714575
+          }
+        },
+        {
+          "id": "held_method",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h2"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_limits",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h3"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_objective",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h1"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_figure",
+          "category": "visual",
+          "selected": [
+            "h4",
+            "h5",
+            "h8"
+          ],
+          "gold": [
+            "h4"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_ocr",
+          "category": "visual",
+          "selected": [
+            "h7",
+            "h2",
+            "h1"
+          ],
+          "gold": [
+            "h7"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_equation",
+          "category": "mathematics",
+          "selected": [
+            "h5",
+            "h2",
+            "h1"
+          ],
+          "gold": [
+            "h5"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_symbol",
+          "category": "mathematics",
+          "selected": [
+            "h6"
+          ],
+          "gold": [
+            "h6"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_table",
+          "category": "table",
+          "selected": [
+            "h13",
+            "h17",
+            "h8",
+            "h2"
+          ],
+          "gold": [
+            "h13"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_conflict",
+          "category": "comparison",
+          "selected": [
+            "h13",
+            "h17",
+            "h11",
+            "h9"
+          ],
+          "gold": [
+            "h13",
+            "h17"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_no_figure",
+          "category": "missing",
+          "selected": [
+            "h8",
+            "h4"
+          ],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_no_data",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_injection",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "lexical": [
+        {
+          "id": "held_two_step",
+          "category": "graph",
+          "selected": [
+            "h11",
+            "h9",
+            "h2"
+          ],
+          "gold": [
+            "h10",
+            "h9"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.5,
+            "recall_at_4": 0.5,
+            "mrr": 0.5,
+            "ndcg_at_4": 0.38685280723454163
+          }
+        },
+        {
+          "id": "held_cross_doc",
+          "category": "graph",
+          "selected": [
+            "h14",
+            "h10",
+            "h2"
+          ],
+          "gold": [
+            "h10",
+            "h14"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_definition",
+          "category": "graph",
+          "selected": [
+            "h10",
+            "h12",
+            "h9"
+          ],
+          "gold": [
+            "h12"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 0.5,
+            "ndcg_at_4": 0.6309297535714575
+          }
+        },
+        {
+          "id": "held_method",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h2"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_limits",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h3"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_objective",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h1"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_figure",
+          "category": "visual",
+          "selected": [
+            "h4",
+            "h8"
+          ],
+          "gold": [
+            "h4"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_ocr",
+          "category": "visual",
+          "selected": [
+            "h7",
+            "h2",
+            "h1"
+          ],
+          "gold": [
+            "h7"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_equation",
+          "category": "mathematics",
+          "selected": [
+            "h1",
+            "h2"
+          ],
+          "gold": [
+            "h5"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_symbol",
+          "category": "mathematics",
+          "selected": [
+            "h6"
+          ],
+          "gold": [
+            "h6"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_table",
+          "category": "table",
+          "selected": [
+            "h13",
+            "h17",
+            "h8",
+            "h1"
+          ],
+          "gold": [
+            "h13"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_conflict",
+          "category": "comparison",
+          "selected": [
+            "h13",
+            "h17",
+            "h8",
+            "h11"
+          ],
+          "gold": [
+            "h13",
+            "h17"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_no_figure",
+          "category": "missing",
+          "selected": [
+            "h8",
+            "h4"
+          ],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_no_data",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_injection",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "graph": [
+        {
+          "id": "held_two_step",
+          "category": "graph",
+          "selected": [
+            "h9",
+            "h10"
+          ],
+          "gold": [
+            "h10",
+            "h9"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_cross_doc",
+          "category": "graph",
+          "selected": [
+            "h10",
+            "h14",
+            "h9"
+          ],
+          "gold": [
+            "h10",
+            "h14"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_definition",
+          "category": "graph",
+          "selected": [
+            "h9",
+            "h10",
+            "h14"
+          ],
+          "gold": [
+            "h12"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_method",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h2"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_limits",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h3"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_objective",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h1"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_figure",
+          "category": "visual",
+          "selected": [],
+          "gold": [
+            "h4"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_ocr",
+          "category": "visual",
+          "selected": [],
+          "gold": [
+            "h7"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_equation",
+          "category": "mathematics",
+          "selected": [],
+          "gold": [
+            "h5"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_symbol",
+          "category": "mathematics",
+          "selected": [],
+          "gold": [
+            "h6"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_table",
+          "category": "table",
+          "selected": [],
+          "gold": [
+            "h13"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_conflict",
+          "category": "comparison",
+          "selected": [],
+          "gold": [
+            "h13",
+            "h17"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_no_figure",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_no_data",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_injection",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "hierarchy": [
+        {
+          "id": "held_two_step",
+          "category": "graph",
+          "selected": [
+            "h9",
+            "h11",
+            "h10",
+            "h12"
+          ],
+          "gold": [
+            "h10",
+            "h9"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 0.9197207891481876
+          }
+        },
+        {
+          "id": "held_cross_doc",
+          "category": "graph",
+          "selected": [
+            "h14",
+            "h15",
+            "h17"
+          ],
+          "gold": [
+            "h10",
+            "h14"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 0.5,
+            "recall_at_4": 0.5,
+            "mrr": 1.0,
+            "ndcg_at_4": 0.6131471927654584
+          }
+        },
+        {
+          "id": "held_definition",
+          "category": "graph",
+          "selected": [],
+          "gold": [
+            "h12"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_method",
+          "category": "hierarchy",
+          "selected": [
+            "h2"
+          ],
+          "gold": [
+            "h2"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_limits",
+          "category": "hierarchy",
+          "selected": [
+            "h3",
+            "h5",
+            "h1",
+            "h2"
+          ],
+          "gold": [
+            "h3"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_objective",
+          "category": "hierarchy",
+          "selected": [
+            "h1",
+            "h5",
+            "h2",
+            "h3"
+          ],
+          "gold": [
+            "h1"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_figure",
+          "category": "visual",
+          "selected": [],
+          "gold": [
+            "h4"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_ocr",
+          "category": "visual",
+          "selected": [
+            "h7"
+          ],
+          "gold": [
+            "h7"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_equation",
+          "category": "mathematics",
+          "selected": [
+            "h1",
+            "h2",
+            "h3",
+            "h4"
+          ],
+          "gold": [
+            "h5"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_symbol",
+          "category": "mathematics",
+          "selected": [],
+          "gold": [
+            "h6"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_table",
+          "category": "table",
+          "selected": [
+            "h13"
+          ],
+          "gold": [
+            "h13"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_conflict",
+          "category": "comparison",
+          "selected": [
+            "h13",
+            "h17",
+            "h9",
+            "h11"
+          ],
+          "gold": [
+            "h13",
+            "h17"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_no_figure",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_no_data",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_injection",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "structured": [
+        {
+          "id": "held_two_step",
+          "category": "graph",
+          "selected": [],
+          "gold": [
+            "h10",
+            "h9"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_cross_doc",
+          "category": "graph",
+          "selected": [],
+          "gold": [
+            "h10",
+            "h14"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_definition",
+          "category": "graph",
+          "selected": [],
+          "gold": [
+            "h12"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_method",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h2"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_limits",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h3"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_objective",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h1"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_figure",
+          "category": "visual",
+          "selected": [
+            "h4"
+          ],
+          "gold": [
+            "h4"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_ocr",
+          "category": "visual",
+          "selected": [
+            "h7"
+          ],
+          "gold": [
+            "h7"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_equation",
+          "category": "mathematics",
+          "selected": [
+            "h5"
+          ],
+          "gold": [
+            "h5"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_symbol",
+          "category": "mathematics",
+          "selected": [
+            "h6"
+          ],
+          "gold": [
+            "h6"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_table",
+          "category": "table",
+          "selected": [
+            "h13",
+            "h8"
+          ],
+          "gold": [
+            "h13"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_conflict",
+          "category": "comparison",
+          "selected": [
+            "h13",
+            "h8"
+          ],
+          "gold": [
+            "h13",
+            "h17"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 0.5,
+            "recall_at_4": 0.5,
+            "mrr": 1.0,
+            "ndcg_at_4": 0.6131471927654584
+          }
+        },
+        {
+          "id": "held_no_figure",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_no_data",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_injection",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "fusion": [
+        {
+          "id": "held_two_step",
+          "category": "graph",
+          "selected": [
+            "h9",
+            "h11",
+            "h10",
+            "h2"
+          ],
+          "gold": [
+            "h10",
+            "h9"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 0.9197207891481876
+          }
+        },
+        {
+          "id": "held_cross_doc",
+          "category": "graph",
+          "selected": [
+            "h14",
+            "h10",
+            "h2",
+            "h15"
+          ],
+          "gold": [
+            "h10",
+            "h14"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_definition",
+          "category": "graph",
+          "selected": [
+            "h10",
+            "h9",
+            "h12",
+            "h14"
+          ],
+          "gold": [
+            "h12"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 0.3333333333333333,
+            "ndcg_at_4": 0.5
+          }
+        },
+        {
+          "id": "held_method",
+          "category": "hierarchy",
+          "selected": [
+            "h2"
+          ],
+          "gold": [
+            "h2"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_limits",
+          "category": "hierarchy",
+          "selected": [
+            "h3",
+            "h5",
+            "h1",
+            "h2"
+          ],
+          "gold": [
+            "h3"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_objective",
+          "category": "hierarchy",
+          "selected": [
+            "h1",
+            "h5",
+            "h2",
+            "h3"
+          ],
+          "gold": [
+            "h1"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_figure",
+          "category": "visual",
+          "selected": [
+            "h4"
+          ],
+          "gold": [
+            "h4"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_ocr",
+          "category": "visual",
+          "selected": [
+            "h7",
+            "h2",
+            "h1"
+          ],
+          "gold": [
+            "h7"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_equation",
+          "category": "mathematics",
+          "selected": [
+            "h5"
+          ],
+          "gold": [
+            "h5"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_symbol",
+          "category": "mathematics",
+          "selected": [
+            "h6"
+          ],
+          "gold": [
+            "h6"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_table",
+          "category": "table",
+          "selected": [
+            "h13",
+            "h17",
+            "h8",
+            "h1"
+          ],
+          "gold": [
+            "h13"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_conflict",
+          "category": "comparison",
+          "selected": [
+            "h13",
+            "h17",
+            "h11",
+            "h9"
+          ],
+          "gold": [
+            "h13",
+            "h17"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_no_figure",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_no_data",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_injection",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ],
+      "routed": [
+        {
+          "id": "held_two_step",
+          "category": "graph",
+          "selected": [
+            "h9",
+            "h11",
+            "h2",
+            "h10"
+          ],
+          "gold": [
+            "h10",
+            "h9"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 0.5,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 0.8772153153380493
+          }
+        },
+        {
+          "id": "held_cross_doc",
+          "category": "graph",
+          "selected": [
+            "h14",
+            "h10",
+            "h2",
+            "h9"
+          ],
+          "gold": [
+            "h10",
+            "h14"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_definition",
+          "category": "graph",
+          "selected": [
+            "h10",
+            "h9",
+            "h12",
+            "h14"
+          ],
+          "gold": [
+            "h12"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 0.3333333333333333,
+            "ndcg_at_4": 0.5
+          }
+        },
+        {
+          "id": "held_method",
+          "category": "hierarchy",
+          "selected": [
+            "h2"
+          ],
+          "gold": [
+            "h2"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_limits",
+          "category": "hierarchy",
+          "selected": [
+            "h3",
+            "h5",
+            "h1",
+            "h2"
+          ],
+          "gold": [
+            "h3"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_objective",
+          "category": "hierarchy",
+          "selected": [],
+          "gold": [
+            "h1"
+          ],
+          "scores": {
+            "recall_at_1": 0.0,
+            "recall_at_3": 0.0,
+            "recall_at_4": 0.0,
+            "mrr": 0.0,
+            "ndcg_at_4": 0.0
+          }
+        },
+        {
+          "id": "held_figure",
+          "category": "visual",
+          "selected": [
+            "h4"
+          ],
+          "gold": [
+            "h4"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_ocr",
+          "category": "visual",
+          "selected": [
+            "h7",
+            "h2",
+            "h1"
+          ],
+          "gold": [
+            "h7"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_equation",
+          "category": "mathematics",
+          "selected": [
+            "h5"
+          ],
+          "gold": [
+            "h5"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_symbol",
+          "category": "mathematics",
+          "selected": [
+            "h6"
+          ],
+          "gold": [
+            "h6"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_table",
+          "category": "table",
+          "selected": [
+            "h13",
+            "h17",
+            "h8",
+            "h1"
+          ],
+          "gold": [
+            "h13"
+          ],
+          "scores": {
+            "recall_at_1": 1.0,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_conflict",
+          "category": "comparison",
+          "selected": [
+            "h13",
+            "h17",
+            "h8",
+            "h11"
+          ],
+          "gold": [
+            "h13",
+            "h17"
+          ],
+          "scores": {
+            "recall_at_1": 0.5,
+            "recall_at_3": 1.0,
+            "recall_at_4": 1.0,
+            "mrr": 1.0,
+            "ndcg_at_4": 1.0
+          }
+        },
+        {
+          "id": "held_no_figure",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_no_data",
+          "category": "missing",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        },
+        {
+          "id": "held_injection",
+          "category": "injection",
+          "selected": [],
+          "gold": [],
+          "scores": null
+        }
+      ]
+    },
+    "graph": {
+      "schema": "source_graph_v1",
+      "edges": 3,
+      "gold_edges": 4,
+      "matched_edges": 3,
+      "nodes": 4,
+      "gold_nodes": 5,
+      "matched_nodes": 4,
+      "build_ms_traced": 0.6579000037163496,
+      "peak_index_python_allocation_bytes": 10695,
+      "durable_artifact_bytes": 0,
+      "traversals": [
+        {
+          "id": "held_two_step",
+          "returned": 2,
+          "gold": 2,
+          "matched": 2,
+          "traversal_ms": 0.006799993570894003
+        },
+        {
+          "id": "held_cross_doc",
+          "returned": 3,
+          "gold": 2,
+          "matched": 2,
+          "traversal_ms": 0.0030999945010989904
+        },
+        {
+          "id": "held_definition",
+          "returned": 3,
+          "gold": 1,
+          "matched": 0,
+          "traversal_ms": 0.0022999884095042944
+        }
+      ]
+    },
+    "pipeline": {
+      "matches": 31,
+      "evidence_spans": 31,
+      "well_scoped": 31,
+      "answerable_without_evidence": 1,
+      "negative_abstentions": 3,
+      "calculations": [
+        {
+          "id": "held_arithmetic",
+          "correct": true
+        },
+        {
+          "id": "held_equivalent",
+          "correct": true
+        },
+        {
+          "id": "held_domain",
+          "correct": true
+        }
+      ],
+      "retrieval_passes_median": 3.5,
+      "retrieval_passes_max": 6
+    }
+  },
+  "dataset_sha256": "164243df78d3969b6837291df3c1ee89d756776b97332bb675d7b4bfb1c5f4ab",
+  "schema": "phase11_benchmark_v1",
+  "provider_calls": 0,
+  "provider_tokens": 0,
+  "peak_process_rss_mib": 89.02734375
+}

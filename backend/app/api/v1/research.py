@@ -65,7 +65,9 @@ def _setting(settings: Settings) -> None:
 @router.get("/v1/status")
 def research_status(response: Response, settings: Settings = Depends(get_settings)):
     _transient(response)
-    return {"enabled": settings.research_enabled}
+    return {"enabled": settings.research_enabled, **(
+        {"experimental": True} if settings.research_enabled and settings.experimental_research_enabled else {}
+    )}
 
 
 def _scope(db, workspace_id, collection_id, user, guest):
@@ -158,17 +160,19 @@ def _resolve(db, workspace, request, *, historical):
     return selected
 
 
-def _read_document(db, workspace, collection, source):
+def _read_document(db, workspace, collection, source, *, experimental=False):
     from app.research.evidence import ResearchDocument
     from app.schemas.document import ChunkRecord
     from app.schemas.source_locator import SourceLocator
 
     metadata = _CHUNK.metadata_json
+    region_columns = [metadata["structure"]["image_bbox"].label("figure_bbox")] if experimental else []
     query = (select(_CHUNK.id, _CHUNK.chunk_index, func.left(_CHUNK.text, _TEXT_LIMIT + 1).label("excerpt"),
                     _CHUNK.pdf_page_start, _CHUNK.pdf_page_end, _CHUNK.is_ocr, _CHUNK.chunk_type,
                     metadata["extraction_schema"].label("extraction_schema"),
                     metadata["section_heading"].label("section_heading"), metadata["section_index"].label("section_index"),
-                    metadata["element_type"].label("element_type"), metadata["source_locator"].label("source_locator"))
+                    metadata["element_type"].label("element_type"), metadata["source_locator"].label("source_locator"),
+                    *region_columns)
              .join(_VERSION, _VERSION.id == _CHUNK.version_id)
              .join(_DOC, _DOC.id == _VERSION.document_id)
              .where(_VERSION.id == source.version_id, _DOC.id == source.document_id,
@@ -182,6 +186,8 @@ def _read_document(db, workspace, collection, source):
         truncated |= clipped
         info = {key: row[key] for key in ("extraction_schema", "section_heading", "section_index",
                                           "element_type", "source_locator", "chunk_index") if row[key] is not None}
+        if experimental and row["figure_bbox"] is not None:
+            info["figure_bbox"] = row["figure_bbox"]
         try:
             if "source_locator" in info:
                 SourceLocator.model_validate(info["source_locator"])
@@ -208,6 +214,9 @@ def research(
 ):
     _setting(settings)
     _transient(response)
+    experimental = request.mode == "experimental"
+    if experimental and not settings.experimental_research_enabled:
+        raise HTTPException(404, "Experimental research is unavailable.")
     get_query_rate_limiter().check_rate_limit(http_request)
     if not _research_slot.acquire(blocking=False):
         raise HTTPException(503, "Research is busy. Retry shortly.", headers={"Retry-After": "3"})
@@ -227,7 +236,7 @@ def research(
             if monotonic() >= started + request.budget.time_ms / 1000:
                 documents.append(ResearchDocument(source, (), truncated=True))
                 continue
-            documents.append(_read_document(db, workspace, request.collection_id, source))
+            documents.append(_read_document(db, workspace, request.collection_id, source, experimental=experimental))
         result = execute_research(scoped, documents, started=started)
         _scope(db, workspace, request.collection_id, user, guest)
         if [src.version_id for src in _resolve(db, workspace, request, historical=historical)] != [src.version_id for src in sources]:
