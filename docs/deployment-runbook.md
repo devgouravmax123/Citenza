@@ -1,5 +1,7 @@
 # Citenza deployment runbook
 
+Use the [Citenza 2.0 final release checkpoint](final-release.md) for the exact candidate, current rollback anchors and consolidated authorization. The ordered procedure below also covers historical releases that changed the schema. Citenza 2.0 requires no new migration or reindex.
+
 ## Supported free-tier profile
 
 Vercel serves the SPA. One Render Free web service runs the FastAPI lexical API with one process. Neon holds tenant data, the durable ingestion queue and deletion receipts. Backblaze B2 holds PDFs, immutable snapshots and active pointers. Groq synthesizes answers from selected excerpts. A scheduled GitHub Actions job runs the existing CPU ingestion worker and guest sweeper.
@@ -105,7 +107,7 @@ Sources for quotas and plan restrictions: [GitHub billing](https://docs.github.c
 
 ## Build and recovery
 
-The API and worker locks target x86-64 Linux Python 3.12. The worker pins a CPU PyTorch wheel and an immutable Hugging Face BGE-small-en-v1.5 revision. Regenerate lock files with the uv command recorded in each file when changing dependencies. Check hashes, advisories and licenses before rolling out changes. The frontend uses npm ci and its existing lockfile. The Docker build context allows only the pinned public and synthetic JSON data listed in `.dockerignore`. When deliberately replacing a shipped snapshot, review its provenance and update the allowlist and tracked pointers together. Worker-published B2 bundles include the dense assets.
+The API and worker locks target x86-64 Linux Python 3.12. The worker pins a CPU PyTorch wheel and an immutable Hugging Face BGE-small-en-v1.5 revision. Regenerate lock files with the uv command recorded in each file when changing dependencies. Check hashes, advisories and licenses before rolling out changes. The frontend uses `npm ci` and its existing lockfile. `Dockerfile.demo` copies the application and lean lock. Its final image excludes the repository's data, evaluation and local uploads. Worker-published private B2 bundles include dense assets. Keep evaluation snapshots in test environments.
 
 Render's filesystem is disposable. Restart from the same revision with an empty mutable cache. After liveness and readiness pass, verify an authorized download and a cited query from a previously published collection. Snapshot hydration validates the active pointer, manifest and bundle hashes. Check that corrupt bundles fail recovery and revoked assets remain inaccessible. For worker recovery, inspect stale leases and erasure counts and manually dispatch the approved workflow if needed.
 

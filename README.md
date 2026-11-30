@@ -1,167 +1,62 @@
-# Citenza — AI Document Intelligence & Research Platform
+# Citenza
 
-> **Your documents. Verified answers.**
+Citenza is a private document research workspace. Create a collection, upload documents and follow citations back to the indexed source. Registered and temporary guest workspaces start empty. The [current website](https://sebi-circular-rag-assistant.vercel.app) accepts PDFs. Production and candidate status are recorded in the [release checkpoint](docs/final-release.md).
 
-The Phase 7 candidate adds worker-side structured extraction for PDF, TXT, Markdown, CSV, DOCX, PPTX and XLSX. See the [supported formats, architecture and rollout plan](docs/phase7.md).
+## Research workflow
 
-The Phase 8 candidate adds opt-in research over selected document versions. [Research modes, operating bounds and rollout](docs/phase8.md)
+1. Sign in through Firebase Authentication or start an isolated guest session.
+2. Create a collection, upload a document and wait for it to reach Ready.
+3. Ask a question in Quick Ask and open the cited passage or original PDF page. If the available documents have insufficient support, Citenza can abstain or return the supported part.
+4. Delete a document or terminate a guest session to revoke access. The durable cleanup queue tracks erasure of the corresponding storage and index artifacts.
 
-Citenza is a production-grade, multi-user, self-service AI document intelligence and research platform. It empowers individuals and teams to create private workspaces, organize documents into custom collections, upload arbitrary PDF files from the browser, and ask natural-language questions with mathematically verified source citations, strict tenant data isolation, and deterministic fail-closed abstention.
+The citation checks validate source scope, versions and excerpt text. Material statements and qualifications still warrant source review. The history view can reopen or replay earlier research. Durable named conversations, DOCX output and formal bibliography exports are outside the current feature set.
 
----
+### Candidate modes
 
-## 1. Product Vision & Architecture
+| Capability | Availability |
+| --- | --- |
+| Stable lexical Quick Ask, PDF upload and guest workspaces | Current hosted profile and candidate default. |
+| Multi-file upload, per-file progress, authorized PDF highlighting and Markdown, text, CSV or browser-generated PDF exports | Included in the Citenza 2.0 candidate. Qualified locally. |
+| Selected-document summaries, comparisons, claim checks, extraction and cited research reports | Deterministic Advanced Research, controlled by `RESEARCH_ENABLED`. |
+| PDF, TXT, Markdown, CSV, DOCX, PPTX and XLSX ingestion | Structured worker lane controlled by `DOCUMENT_PROCESSING=structured_v1`. Requires coordinated hosted API and worker qualification. English OCR is selective. Complex table structure can be incomplete. |
+| Graph discovery, figure-caption and OCR lookup, hierarchical retrieval and bounded calculations | Experimental modes controlled by `EXPERIMENTAL_RESEARCH_ENABLED`, disabled by default. Figure evidence uses indexed captions and OCR. General pixel interpretation and symbolic mathematics are unsupported. |
 
-Citenza is built from the ground up as a general-purpose, multi-user document intelligence platform. Users can research corporate policies, technical specifications, research whitepapers, incident response playbooks, financial guidelines, or legal contracts without hallucinated claims or ungrounded assertions.
+## Architecture
 
-### Core Platform Guarantees
-1. **Self-Service Multi-Tenancy & Guest Mode:** Sign in securely using Firebase Authentication, link workspaces, or test immediately via isolated Guest Sessions without creating permanent credentials.
-2. **Trustworthy, Grounded Answers:** Every factual assertion synthesized by the LLM is mechanically verified against retrieved source text chunks, complete with 1-indexed physical and printed PDF page citations.
-3. **Deterministic Fail-Closed Abstention:** If evidence is missing, conflicting, out-of-scope, or insufficient, Citenza explicitly abstains (`CONTROLLED_ABSTENTION`) rather than speculating.
-4. **Verbatim Citation Validation & Candidate Binding:** Answers must cite only passages that actually exist in the server-side retrieved candidate set and match the source text verbatim.
-5. **Strict Multi-Tenant Isolation:** Workspaces, collections, documents, vector embeddings, lexical indices, and query histories are strictly segregated by workspace UUID. Cross-tenant leakage is zero-tolerance ($0.0\%$).
-6. **Zero-Cost Production Hosting Architecture ($0/month):** Engineered to operate within the generous free tiers of Render (FastAPI Web Service), Vercel (React SPA), Neon (Serverless PostgreSQL), Backblaze B2 (S3-compatible Object Storage), and Groq (LLM Synthesis).
+The React and TypeScript frontend runs on Vercel. FastAPI runs as a single lean service on Render and uses BM25 lexical retrieval with bounded evidence selection. Quick Ask can use Groq for synthesis, followed by the server's citation and grounding checks. Advanced Research returns deterministic source findings. The API scopes requests to authorized workspaces and source versions.
 
----
+Neon PostgreSQL stores metadata, access controls, queue state and cleanup receipts. Private Backblaze B2 stores original files and immutable index snapshots. GitHub Actions claims durable ingestion jobs with a restricted database role. Uploads request immediate dispatch and the four-hour schedule recovers missed work. PDF parsing, OCR and pinned CPU embeddings stay on the worker. The Vercel build and Render image exclude development corpora and local uploads.
 
-## 2. System Architecture
+## Local setup
 
-```text
-                                  +-------------------------------------------------------------+
-                                  |                 INGESTION & STORAGE ENGINE                  |
-                                  |                                                             |
-   Browser Upload                 |   +---------------------+     +-------------------------+   |
-   (Arbitrary PDF Files) -------> |   | Multipart Streaming | --> | PyMuPDF Text Extraction |   |
-                                  |   +---------------------+     +-------------------------+   |
-                                  |                                            |                |
-                                  |                                            v                |
-                                  |                               +-------------------------+   |
-                                  |                               | Deterministic Chunking  |   |
-                                  |                               +-------------------------+   |
-                                  +--------------------------------------------|----------------+
-                                                                               |
-                                                                               v
-                                  +-------------------------------------------------------------+
-                                  |                    PERSISTENCE & STORAGE                    |
-                                  |                                                             |
-                                  |   Backblaze B2 Object Storage     Neon PostgreSQL           |
-                                  |   - Raw PDF binaries              - Workspaces & Users      |
-                                  |   - Published Index Snapshots     - Collections & Documents |
-                                  |     (chunks, docs, dense vectors) - Query History & Jobs    |
-                                  +-------------------------------------------------------------+
-                                                                               ^
-                                                                               |
-                                  +--------------------------------------------|----------------+
-                                  |                 QUERY ORCHESTRATION PIPELINE                |
-                                  |                                                             |
-   React UI / Client              |   +-----------------------------------------------------+   |
-   POST /api/v1/query ----------> |   | FastAPI Query Controller & Workspace Authorizer     |   |
-                                  |   +-----------------------------------------------------+   |
-                                  |                              |                              |
-                                  |                              v                              |
-                                  |   +-----------------------------------------------------+   |
-                                  |   | Hybrid Retrieval (BGE-Small Dense + BM25 Lexical)   |   |
-                                  |   +-----------------------------------------------------+   |
-                                  |                              |                              |
-                                  |                              v                              |
-                                  |   +-----------------------------------------------------+   |
-                                  |   | Substantive Relevance Filter & Candidate Scoping    |   |
-                                  |   +-----------------------------------------------------+   |
-                                  |                              |                              |
-                                  |                              v                              |
-                                  |   +-----------------------------------------------------+   |
-                                  |   | Answer Safety Gate (Verbatim Citation Validation)   |   |
-                                  |   +-----------------------------------------------------+   |
-                                  |                              |                              |
-                                  |                              v                              |
-                                  |   +-----------------------------------------------------+   |
-                                  |   | Grounded LLM Synthesis (Groq Llama 3.3 70B / Mock)  |   |
-                                  |   +-----------------------------------------------------+   |
-                                  +-------------------------------------------------------------+
-```
+Use Python 3.12 and Node 24. Keep real credentials in local ignored files or provider secret stores. The following lean setup uses mock synthesis. It is suitable for inspecting the UI and API. For database-backed upload and worker tests, use the separate disposable database setup in the [regression guide](docs/backend-regression-closure.md).
 
----
-
-## 3. Technology Stack
-
-- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Lucide Icons, headless UI components.
-- **Backend:** FastAPI, Python 3.12, Pydantic v2, SQLAlchemy 2.0, Alembic forward-only migrations.
-- **Retrieval Engine:** Hybrid search combining BM25 Okapi lexical indexing, dense vector search (`BAAI/bge-small-en-v1.5`), and Reciprocal Rank Fusion (RRF).
-- **LLM Synthesis:** Groq API (`llama-3.3-70b-versatile`) with strict context windows, provider fallback, and offline `MockSynthesisProvider` for hermetic testing.
-- **Database:** Serverless Neon PostgreSQL with connection pooling.
-- **Object Storage:** S3-compatible Backblaze B2 object storage for PDF binaries and published search index snapshot bundles.
-- **Authentication:** Firebase Authentication (Spark free plan) supporting email/password registration with verification links, authenticated workspace provisioning, and session tokens.
-
----
-
-## 4. Getting Started Locally
-
-### Prerequisites
-- Python 3.12+
-- Node.js 20+
-- Git
-
-### Backend Setup
-```bash
-# Clone the repository
-git clone https://github.com/your-username/sebi-rag-assistant.git
-cd sebi-rag-assistant
-
-# Create virtual environment and activate
+```powershell
 python -m venv .venv
-# Windows:
-.\.venv\Scripts\activate
-# Linux/macOS:
-source .venv/bin/activate
-
-# Install dependencies
-pip install -r backend/requirements.txt
-
-# Run backend API server locally
-uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
+.venv/Scripts/python.exe -m pip install --require-hashes -r backend/requirements-api.lock
+$env:PYTHONPATH = 'backend'
+$env:APP_ENV = 'test'
+$env:PYTHON_DOTENV_DISABLED = '1'
+$env:STORAGE_PROVIDER = 'local'
+$env:SYNTHESIS_PROVIDER = 'mock'
+$env:RETRIEVAL_MODE = 'lexical_only'
+.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-### Frontend Setup
-```bash
+In a separate terminal:
+
+```powershell
 cd frontend
-
-# Install Node dependencies
-npm install
-
-# Start Vite development server
-npm run dev
+npm ci
+$env:VITE_API_BASE_URL = 'http://127.0.0.1:8000'
+npm run dev -- --host 127.0.0.1
 ```
 
----
+## Verification and operations
 
-## 5. Automated Verification & Testing
+- The [deployment runbook](docs/deployment-runbook.md) covers environment variables, service health, worker configuration, recovery, rollback and troubleshooting. Keep owner, API, worker and sweeper database identities separate.
+- The [evaluation guide](docs/evaluation.md) explains fixtures, citation measurement and the difference between mechanical and semantic review. See the [final release checkpoint](docs/final-release.md) for candidate measurements and unresolved qualification.
+- The [free-tier operating envelope](docs/phase10-operations.md) describes cold starts, provider quotas, queue delays and usage assumptions. Check actual plan headroom before external qualification or promotion.
+- Report security issues privately to the repository maintainer or through GitHub private vulnerability reporting if enabled. Omit credentials, private documents, user identifiers and storage URLs from reports.
 
-The repository maintains an extensive test suite verifying mathematical grounding, deterministic abstention, workspace tenant isolation, and API stability.
-
-```bash
-# Run all backend unit and contract tests (863 passing tests):
-python -m pytest backend/tests -m "not db and not integration"
-
-# Run frontend test suite (61 passing tests):
-npm test --prefix frontend
-
-# Verify frontend production build:
-npm run build --prefix frontend
-```
-
----
-
-## 6. Demonstration Collections
-
-The platform includes pre-indexed demonstration collections for testing and verification:
-- `general_synthetic`: Acme Global Technical & Infrastructure Handbook (infrastructure architecture, security and access control policies, product rate-limiting specs).
-- `cisa_playbooks`: CISA Federal Government Cybersecurity Incident and Vulnerability Response Playbooks.
-- `demo_finops`: Acme Cloud FinOps & Governance Guide.
-
-Users can create new custom collections and upload arbitrary PDFs through the web UI at any time.
-
----
-
-## 7. License
-
-Apache-2.0. See `LICENSE` for details.
+See the [release dependency and license gate](docs/final-release.md#dependency-and-license-qualification) for the candidate's package and model license status.

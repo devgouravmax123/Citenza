@@ -236,11 +236,19 @@ def run_live(records, allowed, model, key, timeout, meter, results):
     from app.synthesis.groq_provider import GroqSynthesisProvider
     from app.synthesis.service import SynthesisService
 
-    approved = {(row.collection_id, row.query_text) for row in records}
+    scopes = {(row.collection_id, row.query_text): getattr(row, "document_id", None) for row in records}
 
     class FixtureProvider(GroqSynthesisProvider):
         def synthesize(self, payload):
-            validate_payload(payload, allowed, approved)
+            try:
+                validate_payload(payload, allowed, scopes)
+                document = scopes[payload.collection_id, payload.query]
+                if document and any(item.document_id != document for item in payload.evidence_items):
+                    raise ValueError("Evidence was outside the approved document scope")
+            except ValueError:
+                if meter.quota:
+                    meter.quota.stopped = "fixture_scope_violation"
+                raise
             self.input_payload = payload
             return super().synthesize(payload)
 
@@ -258,7 +266,10 @@ def run_live(records, allowed, model, key, timeout, meter, results):
                     provider.input_payload = None
                     first = len(meter.records)
                     started = perf_counter()
-                    response = client.post("/api/v1/query", json={"collection_id": row.collection_id, "query": row.query_text})
+                    query = {"collection_id": row.collection_id, "query": row.query_text}
+                    if document := getattr(row, "document_id", None):
+                        query["document_id"] = document
+                    response = client.post("/api/v1/query", json=query)
                     results.append({"case_id": row.query_id, "question": row.query_text, "collection": row.collection_id,
                                     "expected": row.normalized_outcome.value, "expected_documents": row.expected_document_ids,
                                     "expected_chunks": row.expected_chunk_ids, "expected_pages": row.expected_pages,
