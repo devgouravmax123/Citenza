@@ -17,6 +17,7 @@ import { TechnicalInfoDrawer } from './components/TechnicalInfoDrawer';
 import { LandingPage } from './components/LandingPage';
 import { AuthModal } from './components/AuthModal';
 import { Icon } from './components/Icon';
+import { followUpRequest, rememberQuestion, type ConversationTurn } from './researchSession';
 
 const DashboardView = lazy(() => import('./components/DashboardView').then(module => ({ default: module.DashboardView })));
 const CollectionsView = lazy(() => import('./components/CollectionsView').then(module => ({ default: module.CollectionsView })));
@@ -39,6 +40,9 @@ function AssistantMain() {
   const [error, setError] = useState<QueryError | null>(null);
   const [response, setResponse] = useState<QueryResponse | null>(null);
   const [lastSubmittedRequest, setLastSubmittedRequest] = useState<QueryRequest | null>(null);
+  const [displayedQuestion, setDisplayedQuestion] = useState('');
+  const [turns, setTurns] = useState<ConversationTurn[]>([]);
+  const [conversationTitle, setConversationTitle] = useState('');
   const [composerVersion, setComposerVersion] = useState(0);
   const [researchEnabled, setResearchEnabled] = useState(false);
   const [showAdvancedResearch, setShowAdvancedResearch] = useState(false);
@@ -63,6 +67,9 @@ function AssistantMain() {
     activeQuery.current?.abort();
     setResponse(null);
     setLastSubmittedRequest(null);
+    setDisplayedQuestion('');
+    setTurns([]);
+    setConversationTitle('');
     setError(null);
     setIsLoading(false);
     setComposerVersion(version => version + 1);
@@ -169,14 +176,16 @@ function AssistantMain() {
   }, [combinedCollections, selectedCollectionId]);
 
   // Query submission handler
-  const handleQuerySubmit = async (request: QueryRequest) => {
-    activeQuery.current?.abort();
+  const handleQuerySubmit = async (input: QueryRequest, original = input.query, useContext = true) => {
+    if (activeQuery.current && !activeQuery.current.signal.aborted) return;
+    const request = useContext ? followUpRequest(input, turns.at(-1)) : input;
     const queryController = new AbortController();
     activeQuery.current = queryController;
     setIsLoading(true);
     setError(null);
     setResponse(null);
     setLastSubmittedRequest(request);
+    setDisplayedQuestion(original);
 
     const authToken = token || guestToken;
 
@@ -184,15 +193,16 @@ function AssistantMain() {
       const res = await queryRegulatoryAssistant(request, authToken, undefined, queryController.signal);
       if (queryController.signal.aborted) return;
       setResponse(res);
+      const turn = rememberQuestion(request, original, res);
+      setTurns(previous => previous.at(-1)?.question === original
+        ? [...previous.slice(0, -1), turn] : [...previous.slice(-5), turn]);
       setApiStatus('connected');
 
       // Record query history in guest session if in guest mode
       if (isGuest && guestToken) {
         try {
           await refreshGuestStatus();
-        } catch (recErr) {
-          console.warn('Failed to record guest query history:', recErr);
-        }
+        } catch { /* A failed status refresh does not change the answer. */ }
       }
     } catch (err: unknown) {
       if (queryController.signal.aborted) return;
@@ -202,13 +212,14 @@ function AssistantMain() {
         setApiStatus('disconnected');
       }
     } finally {
+      if (activeQuery.current === queryController) activeQuery.current = null;
       if (!queryController.signal.aborted) setIsLoading(false);
     }
   };
 
   const handleRetry = () => {
     if (lastSubmittedRequest) {
-      handleQuerySubmit(lastSubmittedRequest);
+      void handleQuerySubmit(lastSubmittedRequest, displayedQuestion, false);
     }
   };
   const handleCancel = () => {
@@ -221,10 +232,11 @@ function AssistantMain() {
     if (!combinedCollections.some(collection => collection.collection_id === collectionId)) return;
     setSelectedCollectionId(collectionId);
     setActiveTab('research');
-    handleQuerySubmit({
+    setShowAdvancedResearch(false);
+    void handleQuerySubmit({
       query: queryText,
       collection_id: collectionId,
-    });
+    }, queryText, false);
   };
 
   const handleSelectCollectionAndResearch = (collectionId: string) => {
@@ -302,14 +314,18 @@ function AssistantMain() {
         {activeTab === 'research' && (
           <div className="research-workspace">
             <div className="research-heading">
-              <span className="research-mark"><Icon name="search" size={23} /></span>
               <h1>Research your documents</h1>
-              <p>Ask a question about the selected collection and follow citations back to the source.</p>
-              {researchEnabled && researchToken && <button className="button button-outlined" type="button"
-                aria-pressed={showAdvancedResearch}
-                onClick={() => { clearResearch(); setShowAdvancedResearch(!showAdvancedResearch); }}>
-                {showAdvancedResearch ? 'Back to questions' : 'Advanced research'}
-              </button>}
+              <p>Ask a question, review the evidence, and follow citations back to the source.</p>
+              {researchEnabled && researchToken && <div className="research-switch" role="group" aria-label="Research workspace">
+                <button className="button" type="button" aria-pressed={!showAdvancedResearch}
+                  onClick={() => { if (showAdvancedResearch) { clearResearch(); setShowAdvancedResearch(false); } }}>
+                  Quick Ask
+                </button>
+                <button className="button" type="button" aria-pressed={showAdvancedResearch}
+                  onClick={() => { if (!showAdvancedResearch) { clearResearch(); setShowAdvancedResearch(true); } }}>
+                  Advanced research
+                </button>
+              </div>}
             </div>
 
             {showAdvancedResearch && researchEnabled && researchToken ? <Suspense fallback={<p role="status">Opening research…</p>}>
@@ -320,7 +336,7 @@ function AssistantMain() {
             <QueryForm
               key={composerVersion}
               isLoading={isLoading}
-              onSubmit={handleQuerySubmit}
+              onSubmit={request => void handleQuerySubmit(request)}
               collections={combinedCollections}
               selectedCollectionId={selectedCollectionId}
               onSelectCollection={(id) => setSelectedCollectionId(id)}
@@ -329,13 +345,21 @@ function AssistantMain() {
               onBrowseCollections={() => setActiveTab('collections')}
               onRetryCollections={isAuthenticated ? () => { void refreshCollections(); } : checkHealth}
               onCancel={handleCancel}
-              initialQuery={lastSubmittedRequest?.query || ''}
+              initialQuery={displayedQuestion}
               initialTopK={lastSubmittedRequest?.top_k || 5}
               initialIncludeSuperseded={lastSubmittedRequest?.include_superseded || false}
             />
 
             {/* Results / Disposition Panel */}
-            {lastSubmittedRequest && response && <div className="asked-question"><span>Question</span><p>{lastSubmittedRequest.query}</p></div>}
+            {turns.length > 0 && <details className="question-thread">
+              <summary>{conversationTitle || 'Current conversation'} · {turns.length} {turns.length === 1 ? 'question' : 'questions'}</summary>
+              <label className="field-label">Conversation title<input value={conversationTitle} maxLength={80}
+                onChange={event => setConversationTitle(event.target.value)} placeholder="Current conversation" /></label>
+              <ol>{turns.map((turn, index) => <li key={index}>{turn.question}</li>)}</ol>
+            </details>}
+            {lastSubmittedRequest && <div className="asked-question"><span>Your question</span><p>{displayedQuestion}</p>
+              {displayedQuestion !== lastSubmittedRequest.query && <small>Includes context from your previous question.</small>}
+            </div>}
             <ResultsPanel
               key={lastSubmittedRequest ? JSON.stringify(lastSubmittedRequest) : composerVersion}
               isLoading={isLoading}
@@ -346,6 +370,10 @@ function AssistantMain() {
               token={isAuthenticated ? token : guestToken}
               workspaceId={activeWorkspaceId}
             />
+            {response && !isLoading && <button type="button" className="button button-outlined"
+              onClick={() => { const input = document.getElementById('query-input'); if (input instanceof HTMLTextAreaElement) { input.focus(); input.select(); } }}>
+              Ask a follow-up <Icon name="arrow" size={15} />
+            </button>}
             </>}
 
             {/* Mechanical vs Legal Technical Validation Explainer */}

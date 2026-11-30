@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { keepDialogFocus } from './dialogKeyboard';
+import { ThemePreferenceField } from './ThemeToggle';
 
 interface SessionSettingsViewProps {
   onOpenAuthModal?: (mode: 'login' | 'signup') => void;
@@ -99,6 +100,7 @@ export function SessionSettingsView({
           </p>
         </section>
 
+        <section className="answer-card settings-appearance"><ThemePreferenceField /></section>
         {/* Account Details Card */}
         <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
@@ -187,6 +189,7 @@ export function SessionSettingsView({
         </p>
       </section>
 
+      <section className="answer-card settings-appearance"><ThemePreferenceField /></section>
       {/* Session Expiration & Timer Card */}
       <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -233,7 +236,7 @@ export function SessionSettingsView({
           {/* Quota 2: Documents */}
           <div className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-4">
             <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-              <span>PDF Documents</span>
+              <span>Documents</span>
               <span>📄</span>
             </div>
             <div className="text-xl font-bold text-white">

@@ -23,6 +23,7 @@ export interface ResearchSource extends VersionRef {
   title: string;
   version_number: number;
   is_latest: boolean;
+  sha256?: string | null;
 }
 export interface ResearchInput extends ResearchScope {
   mode: ResearchMode;
@@ -65,7 +66,7 @@ const base = API_BASE_URL + '/api/v1/research/v1';
 
 async function request<T>(path: string, signal: AbortSignal, token?: string, body?: object): Promise<T> {
   const response = await fetch(base + path, {
-    method: body ? 'POST' : 'GET', signal, cache: 'no-store',
+    method: body ? 'POST' : 'GET', signal: AbortSignal.any([signal, AbortSignal.timeout(70_000)]), cache: 'no-store',
     headers: { ...(token && { Authorization: 'Bearer ' + token }), ...(body && { 'Content-Type': 'application/json' }) },
     ...(body && { body: JSON.stringify(body) }),
   });

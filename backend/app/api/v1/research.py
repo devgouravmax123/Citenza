@@ -100,7 +100,7 @@ def _sources(workspace, collection):
                                      other.extraction_status == "indexed").exists()
     return (select(_DOC.id.label("document_id"), _VERSION.id.label("version_id"),
                    func.left(_DOC.title, 240).label("title"), _VERSION.version_number, latest.label("is_latest"),
-                   _VERSION.issue_date, _VERSION.effective_date)
+                   _VERSION.issue_date, _VERSION.effective_date, _VERSION.sha256)
             .join(_VERSION, _VERSION.document_id == _DOC.id)
             .where(_DOC.workspace_id == workspace, _DOC.collection_id == collection, _VERSION.extraction_status == "indexed"))
 

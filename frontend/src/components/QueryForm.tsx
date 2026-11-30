@@ -113,7 +113,7 @@ export const QueryForm = ({
           </select>
         </div>
         {collectionsError && <div className="composer-notice" role="status">{collectionsError} {onRetryCollections && <button className="text-action" type="button" onClick={onRetryCollections}>Retry catalog</button>}</div>}
-        {!collectionsError && !isCollectionsLoading && !collections.length && <div className="composer-notice">Create a collection and add PDFs to start researching. {onBrowseCollections && <button className="text-action" type="button" onClick={onBrowseCollections}>Open collections</button>}</div>}
+        {!collectionsError && !isCollectionsLoading && !collections.length && <div className="composer-notice">Create a collection and add documents to start researching. {onBrowseCollections && <button className="text-action" type="button" onClick={onBrowseCollections}>Open collections</button>}</div>}
         {currentCollection && currentCollection.status !== 'active' && <div className="composer-notice">This collection is unavailable for research.</div>}
         <label htmlFor="query-input" className="sr-only">Research question</label>
         <textarea id="query-input" name="query" rows={3} value={query} disabled={isLoading}

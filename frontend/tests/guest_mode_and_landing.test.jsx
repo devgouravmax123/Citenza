@@ -50,9 +50,9 @@ test('1. LandingPage: renders neutral branding, headline, and Sign In / Sign Up 
 
   // Citenza product identity
   assert.match(html, /Citenza/);
-  assert.match(html, /Document-grounded research/);
+  assert.match(html, /From documents to evidence/);
   assert.match(html, /Research you can/);
-  assert.match(html, /Organize PDFs into collections/);
+  assert.match(html, /Create a collection/);
 
   // 3 Primary Entry CTAs
   assert.match(html, /Sign In/);
@@ -220,7 +220,7 @@ test('3. SessionSettingsView: shows guest quotas, expiry and the cleanup action'
 
   // Quotas meters
   assert.match(html, /Collections/);
-  assert.match(html, /PDF Documents/);
+  assert.match(html, />Documents</);
   assert.match(html, /Upload Capacity/);
   assert.match(html, /Queries/);
 

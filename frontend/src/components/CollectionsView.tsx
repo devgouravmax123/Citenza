@@ -66,6 +66,18 @@ interface CollectionsViewProps {
   onOpenAuthModal?: (mode: 'login' | 'signup') => void;
 }
 
+interface UploadItem {
+  id: string;
+  file: File;
+  title: string;
+  state: 'waiting' | 'uploading' | 'queued' | 'duplicate' | 'failed';
+  documentId?: string;
+  percent?: number;
+  error?: string;
+}
+
+const batchLimit = 6;
+
 export function CollectionsView({
   onNavigateToResearch,
   onPrivateDataRevoked,
@@ -100,6 +112,10 @@ export function CollectionsView({
   const [isSaving, setIsSaving] = useState(false);
   const [editError, setEditError] = useState('');
   const [documentFilter, setDocumentFilter] = useState('');
+  const [formatFilter, setFormatFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [documentSort, setDocumentSort] = useState('recent');
+  const [documentLimit, setDocumentLimit] = useState(40);
 
   // Documents & Jobs State
   const [progressRefresh, setProgressRefresh] = useState(0);
@@ -112,9 +128,8 @@ export function CollectionsView({
   const [docsError, setDocsError] = useState<string | null>(null);
 
   // Upload Form State
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
   const documentFormats = useDocumentFormats();
-  const [uploadTitle, setUploadTitle] = useState('');
   const [uploadCircularNumber, setUploadCircularNumber] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -122,10 +137,23 @@ export function CollectionsView({
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
   const downloadRequest = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeUpload = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     setDownloadingDocId(null);
     return () => downloadRequest.current?.abort();
   }, [activeWorkspace?.id, selectedColId, token]);
+  useLayoutEffect(() => {
+    setUploadItems([]);
+    setUploadCircularNumber('');
+    setIsUploading(false);
+    setUploadError(null);
+    setUploadSuccess(null);
+    setDocumentLimit(40);
+    return () => {
+      activeUpload.current?.abort();
+      activeUpload.current = null;
+    };
+  }, [activeWorkspace?.id, selectedColId, token, guestToken]);
 
   // Document Deletion Modal State (Phase 1)
   const [documentToDelete, setDocumentToDelete] = useState<CollectionDocument | null>(null);
@@ -156,9 +184,19 @@ export function CollectionsView({
   const canUpload = isGuest ? true : (userRole === 'owner' || userRole === 'admin' || userRole === 'member');
   const canManage = isGuest ? true : (userRole === 'owner' || userRole === 'admin');
   const collectionDocuments = documents.filter(doc => doc.collection_id === selectedColId);
-  const filteredDocuments = collectionDocuments.filter(doc =>
-    doc.title.toLocaleLowerCase().includes(documentFilter.trim().toLocaleLowerCase()));
   const selectedJobs = jobs.filter(job => job.collection_id === selectedColId);
+  const jobByDocument = new Map(selectedJobs.map(job => [job.document_id, job]));
+  const displayStatus = (doc: CollectionDocument) => {
+    if (doc.is_published) return 'Ready';
+    const state = jobByDocument.get(doc.document_id || doc.id || '')?.status;
+    return state === 'failed' ? 'Failed' : state === 'processing' ? 'Processing' : state === 'cancelled' ? 'Canceled' : 'Queued';
+  };
+  const filteredDocuments = collectionDocuments.filter(doc =>
+    doc.title.toLocaleLowerCase().includes(documentFilter.trim().toLocaleLowerCase()) &&
+    (!formatFilter || (doc.format || 'pdf') === formatFilter) &&
+    (!statusFilter || displayStatus(doc) === statusFilter))
+    .sort((a, b) => documentSort === 'name' ? a.title.localeCompare(b.title) : (b.created_at || '').localeCompare(a.created_at || ''));
+  const pendingUploads = uploadItems.filter(item => item.state === 'waiting' || item.state === 'failed');
   const jobStatusCounts = Object.entries(selectedJobs.reduce<Record<string, number>>((counts, job) => {
     const status = job.status === 'completed' ? 'published'
       : job.status === 'queued' && job.retry_count > 0 ? 'scheduled to retry' : job.status;
@@ -364,96 +402,82 @@ export function CollectionsView({
   };
 
   // Handler: File selection & validation
-  const selectFile = (file?: File) => {
+  const selectFiles = (files: File[]) => {
+    if (!files.length) return;
     setUploadError(null);
     setUploadSuccess(null);
-    if (!file) {
-      setUploadFile(null);
-      return;
-    }
-
-    if (!documentFormats.allows(file)) {
-      setUploadError(`Supported formats are ${documentFormats.label}.`);
-      setUploadFile(null);
-      return;
-    }
-
     const maxSizeBytes = Math.min(10 * 1024 * 1024, guestSession?.quotas.max_upload_bytes ?? Infinity);
-    if (file.size === 0 || file.size > maxSizeBytes) {
-      setUploadError(file.size === 0 ? 'Choose a document that is not empty.' : `File size exceeds the ${maxSizeBytes / (1024 * 1024)} MiB limit.`);
-      setUploadFile(null);
-      return;
-    }
-
-    setUploadFile(file);
-    if (!uploadTitle.trim()) {
-      const suggestedTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-      setUploadTitle(suggestedTitle);
-    }
+    const accepted = files.slice(0, batchLimit).filter(file => documentFormats.allows(file) && file.size > 0 && file.size <= maxSizeBytes);
+    if (accepted.length !== files.length)
+      setUploadError(`Choose up to ${batchLimit} nonempty ${documentFormats.label} files, each at most ${maxSizeBytes / (1024 * 1024)} MiB. Unsupported or extra files were skipped.`);
+    setUploadItems(accepted.map(file => ({ id: crypto.randomUUID(), file, state: 'waiting',
+      title: file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ').trim().slice(0, 255) || 'Untitled document' })));
   };
 
   // Handler: Upload Document
   const handleUploadSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!uploadFile) {
-      setUploadError('Choose a document to upload.');
+    if (activeUpload.current || !selectedColId || !pendingUploads.length) return;
+    if (pendingUploads.some(item => !item.title.trim())) {
+      setUploadError('Enter a title for each document.');
       return;
     }
-    if (!uploadTitle.trim()) {
-      setUploadError('Document title is required.');
-      return;
-    }
-
-    if (!selectedColId) {
-      setUploadError('Please select or create a collection first.');
-      return;
-    }
-
-    // Enforce guest quotas
-    if (isGuest && guestSession) {
-      if (guestSession.documents_count >= guestSession.quotas.max_documents) {
-        setUploadError(`Guest Mode quota reached: maximum ${guestSession.quotas.max_documents} documents allowed.`);
-        return;
-      }
-    }
-
+    const controller = new AbortController();
+    activeUpload.current = controller;
     setIsUploading(true);
     setUploadError(null);
     setUploadSuccess(null);
-
+    let received = 0;
+    let failed = 0;
+    let duplicate = 0;
+    const updateItem = (id: string, update: Partial<UploadItem>) => {
+      if (activeUpload.current === controller)
+        setUploadItems(previous => previous.map(item => item.id === id ? { ...item, ...update } : item));
+    };
     try {
-      if (documentFormats.isPdf(uploadFile) && await uploadFile.slice(0, 5).text() !== '%PDF-') throw new Error('This file does not have a valid PDF header.');
-      if (isGuest && guestToken) {
-        const res = await uploadGuestDocument(selectedColId, uploadFile, uploadTitle.trim(), guestToken);
-        setUploadSuccess(res.message.startsWith('Identical document') ? 'This document is already in the collection.'
-          : 'Upload received. Indexing is queued. Progress updates automatically.');
-        refreshGuestStatus();
-      } else if (activeWorkspace && token) {
-        const res = await uploadCollectionDocument(
-          activeWorkspace.id,
-          selectedColId,
-          uploadFile,
-          uploadTitle.trim(),
-          uploadCircularNumber.trim() || undefined,
-          token
-        );
-
-        setUploadSuccess(res.is_duplicate_registration || res.status === 'duplicate' ? 'This document is already in the collection.'
-          : 'Upload received. Indexing is queued. Progress updates automatically.');
-
+      for (const item of pendingUploads) {
+        if (controller.signal.aborted) break;
+        updateItem(item.id, { state: 'uploading', percent: undefined, error: undefined });
+        try {
+          if (documentFormats.isPdf(item.file) && await item.file.slice(0, 5).text() !== '%PDF-')
+            throw new Error('This file does not have a valid PDF header.');
+          const transfer = { signal: controller.signal, progress: (loaded: number, total: number) =>
+            updateItem(item.id, { percent: Math.min(100, Math.round(100 * loaded / total)) }) };
+          let alreadyPresent = false;
+          let documentId: string;
+          if (isGuest && guestToken) {
+            const res = await uploadGuestDocument(selectedColId, item.file, item.title, guestToken, transfer);
+            alreadyPresent = res.message.startsWith('Identical document');
+            documentId = res.document_id;
+          } else if (activeWorkspace && token) {
+            const res = await uploadCollectionDocument(activeWorkspace.id, selectedColId, item.file, item.title,
+              uploadItems.length === 1 ? uploadCircularNumber.trim() || undefined : undefined, token, transfer);
+            alreadyPresent = res.is_duplicate_registration || res.status === 'duplicate';
+            documentId = res.document_id;
+          } else {
+            throw new Error('Choose an active workspace before uploading.');
+          }
+          if (alreadyPresent) duplicate++;
+          else received++;
+          updateItem(item.id, { state: alreadyPresent ? 'duplicate' : 'queued', documentId, percent: undefined });
+        } catch (err) {
+          if (!controller.signal.aborted) failed++;
+          updateItem(item.id, { state: controller.signal.aborted ? 'waiting' : 'failed', percent: undefined,
+            error: controller.signal.aborted ? undefined : err instanceof Error ? err.message : 'Upload failed.' });
+        }
       }
-      setProgressRefresh(version => version + 1);
-
-      setUploadFile(null);
-      setUploadTitle('');
-      setUploadCircularNumber('');
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
+      if (activeUpload.current === controller) {
+        setUploadSuccess(controller.signal.aborted ? 'Upload stopped. Check the library for files already received.'
+          : [received && `${received} received for indexing`, duplicate && `${duplicate} already in the collection`,
+            failed && `${failed} failed`].filter(Boolean).join(' · '));
+        setProgressRefresh(version => version + 1);
+        if (isGuest && !controller.signal.aborted) void refreshGuestStatus();
       }
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
-      setIsUploading(false);
+      if (activeUpload.current === controller) {
+        activeUpload.current = null;
+        setIsUploading(false);
+      }
     }
   };
 
@@ -905,7 +929,7 @@ export function CollectionsView({
                 onClick={isAuthenticated || isGuest ? undefined : () => onOpenAuthModal?.('login')}
                 disabled={(isAuthenticated || isGuest) && (isCreatingCol || (!isGuest && (!activeWorkspace || !canManage)))}
                 title={!isGuest && isAuthenticated && !activeWorkspace ? 'Please select or create an active workspace first' : undefined}
-                className="w-full py-2 bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white font-semibold text-xs rounded-lg transition shadow cursor-pointer disabled:cursor-not-allowed"
+                className="button button-primary w-full"
               >
                 {isCreatingCol
                   ? 'Creating Collection...'
@@ -981,7 +1005,7 @@ export function CollectionsView({
             <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-4">
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                 <span>📄</span>
-                <span>{documentFormats.pdfOnly ? 'Upload PDF Document' : 'Upload a document'}</span>
+                <span>Upload documents</span>
               </h3>
 
               <div role="alert" className={uploadError ? 'p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300' : 'sr-only'}>
@@ -995,62 +1019,55 @@ export function CollectionsView({
                 {/* Drag-drop zone */}
                 <div
                   onDragOver={event => event.preventDefault()}
-                  onDrop={event => { event.preventDefault(); if (!isUploading) selectFile(event.dataTransfer.files[0]); }}
-                  className="border border-dashed border-slate-700 rounded-xl p-4 text-center bg-slate-950/40"
+                  onDrop={event => { event.preventDefault(); if (!isUploading) selectFiles(Array.from(event.dataTransfer.files)); }}
+                  className="document-drop"
                 >
                   <input
                     ref={fileInputRef}
                     type="file"
                     accept={documentFormats.accept}
-                    onChange={event => selectFile(event.target.files?.[0])}
+                    multiple
+                    onChange={event => { selectFiles(Array.from(event.target.files || [])); event.target.value = ''; }}
                     hidden
                   />
-                  <button className="button button-outlined mb-2" type="button" disabled={isUploading} onClick={() => fileInputRef.current?.click()}>{documentFormats.pdfOnly ? 'Choose PDF' : 'Choose document'}</button>
-                  <p className="text-xs font-semibold text-slate-200">
-                    {uploadFile ? uploadFile.name : 'Or drop a document here'}
-                  </p>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    {uploadFile
-                      ? `${(uploadFile.size / (1024 * 1024)).toFixed(2)} MB — Ready to upload`
-                      : `${documentFormats.label} · 10 MiB maximum on the free profile`}
-                  </p>
+                  <button className="button button-outlined" type="button" disabled={isUploading}
+                    onClick={() => fileInputRef.current?.click()}>Choose files</button>
+                  <p>Drop files here or select up to {batchLimit} at a time.</p>
+                  <p>{documentFormats.label} · Up to 10 MiB per file</p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="upload-title" className="block text-xs font-medium text-slate-300 mb-1">
-                      Document Title *
-                    </label>
-                    <input
-                      id="upload-title" type="text"
-                      required
-                      value={uploadTitle}
-                      onChange={(e) => setUploadTitle(e.target.value)}
-                      placeholder="e.g. Q4 Financial Audit Report"
-                      className="w-full px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white focus:border-cyan-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="upload-reference" className="block text-xs font-medium text-slate-300 mb-1">
-                      Document Reference
-                    </label>
-                    <input id="upload-reference"
-                      type="text"
-                      value={uploadCircularNumber}
-                      onChange={(e) => setUploadCircularNumber(e.target.value)}
-                      placeholder="Optional: e.g. REF-2025-001"
-                      className="w-full px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white focus:border-cyan-500 focus:outline-none"
-                    />
-                  </div>
+                {uploadItems.length > 0 && <ul className="upload-list">
+                  {uploadItems.map(item => {
+                    const indexed = item.documentId && collectionDocuments.find(doc => (doc.document_id || doc.id) === item.documentId);
+                    const label = item.state === 'queued' && indexed ? displayStatus(indexed)
+                      : { waiting: 'Waiting', uploading: 'Uploading', queued: 'Queued', duplicate: 'Already uploaded', failed: 'Failed' }[item.state];
+                    return <li key={item.id}>
+                    <div className="upload-item-heading"><span>{item.file.name}</span>
+                      <strong>{label}</strong>
+                    </div>
+                    {(item.state === 'waiting' || item.state === 'failed') && <label className="field-label">
+                      Document title
+                      <input required maxLength={255} value={item.title} disabled={isUploading}
+                        onChange={event => setUploadItems(previous => previous.map(value => value.id === item.id
+                          ? { ...value, title: event.target.value } : value))} />
+                    </label>}
+                    {item.state === 'uploading' && <progress max={100} value={item.percent} aria-label={`Upload progress for ${item.title}`} />}
+                    {item.error && <p className="inline-error">{item.error}</p>}
+                    </li>;
+                  })}
+                </ul>}
+                {!isGuest && uploadItems.length === 1 && pendingUploads.length > 0 && <label className="field-label">
+                  Document reference <input value={uploadCircularNumber} maxLength={128} disabled={isUploading}
+                    onChange={event => setUploadCircularNumber(event.target.value)} />
+                </label>}
+                <div className="phase8-actions">
+                  <button className="button button-primary" type="submit" disabled={isUploading || !pendingUploads.length || !selectedColId}>
+                    {isUploading ? 'Uploading…' : pendingUploads.length > 0 && pendingUploads.every(item => item.state === 'failed')
+                      ? 'Retry failed uploads' : pendingUploads.length > 1 ? `Upload ${pendingUploads.length} documents` : 'Upload document'}
+                  </button>
+                  {isUploading && <button className="button button-outlined" type="button"
+                    onClick={() => activeUpload.current?.abort()}>Stop upload</button>}
                 </div>
-
-                <button
-                  type="submit"
-                  disabled={isUploading || !uploadFile || !selectedColId}
-                  className="w-full py-2.5 bg-gradient-to-r from-teal-500 to-cyan-600 hover:from-teal-400 hover:to-cyan-500 disabled:opacity-50 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-teal-500/20 cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <span>{isUploading ? 'Uploading…' : documentFormats.pdfOnly ? 'Upload PDF' : 'Upload document'}</span>
-                </button>
               </form>
             </div>
           ) : (
@@ -1106,6 +1123,7 @@ export function CollectionsView({
                           {job.status === 'failed' && (
                             <span className="text-rose-400 block text-[10px] mt-0.5">
                               {job.failure_message || 'Indexing failed. Check that the document opens and contains readable content.'}
+                              {' '}Upload a corrected or readable copy to try again.
                             </span>
                           )}
                         </div>
@@ -1134,9 +1152,21 @@ export function CollectionsView({
               </h3>
               <span className="text-xs text-slate-400">{collectionDocuments.length} {collectionDocuments.length === 1 ? 'document' : 'documents'}</span>
             </div>
-            {collectionDocuments.length > 0 && <label className="field-label">Filter documents
-              <input type="search" value={documentFilter} onChange={event => setDocumentFilter(event.target.value)} placeholder="Search by title" />
-            </label>}
+            {collectionDocuments.length > 0 && <div className="document-filters">
+              <label className="field-label">Search documents
+                <input type="search" value={documentFilter} onChange={event => { setDocumentFilter(event.target.value); setDocumentLimit(40); }} placeholder="Search by title" />
+              </label>
+              <label className="field-label">Format<select value={formatFilter} onChange={event => { setFormatFilter(event.target.value); setDocumentLimit(40); }}>
+                <option value="">All formats</option>{[...new Set(collectionDocuments.map(doc => doc.format || 'pdf'))].sort()
+                  .map(format => <option key={format} value={format}>{format.toUpperCase()}</option>)}
+              </select></label>
+              <label className="field-label">Status<select value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setDocumentLimit(40); }}>
+                <option value="">All statuses</option>{['Ready','Processing','Queued','Failed','Canceled'].map(value => <option key={value}>{value}</option>)}
+              </select></label>
+              <label className="field-label">Sort<select value={documentSort} onChange={event => setDocumentSort(event.target.value)}>
+                <option value="recent">Newest first</option><option value="name">Name A–Z</option>
+              </select></label>
+            </div>}
 
             {deleteDocSuccess && (
               <div className="p-3 bg-emerald-950/60 border border-emerald-800/80 rounded-lg text-xs text-emerald-300">
@@ -1166,7 +1196,7 @@ export function CollectionsView({
               </div>
             ) : !filteredDocuments.length ? <p className="text-sm text-slate-400">No documents matching this filter.</p> : (
               <div className="space-y-2">
-                {filteredDocuments.map((doc) => {
+                {filteredDocuments.slice(0, documentLimit).map((doc) => {
                   const docKey = doc.document_id || doc.id || doc.title;
                   const formattedDate = doc.created_at
                     ? new Date(doc.created_at).toLocaleDateString(undefined, {
@@ -1188,6 +1218,7 @@ export function CollectionsView({
                       <div className="min-w-0">
                         <span className="font-semibold text-white">{doc.title}</span>
                         <div className="text-[11px] text-slate-400 mt-1 flex flex-wrap items-center gap-x-2">
+                          <span>{(doc.format || 'pdf').toUpperCase()}</span>
                           {fileSize && <span>{fileSize}</span>}
                           {formattedDate && <span>{formattedDate}</span>}
                         </div>
@@ -1200,9 +1231,7 @@ export function CollectionsView({
                               : 'bg-amber-950/80 text-amber-300 border-amber-800/60'
                           }`}
                         >
-                          {doc.is_published ? 'Ready' :
-                            selectedJobs.find(job => job.document_id === docKey)?.status === 'failed' ? 'Failed' :
-                            selectedJobs.find(job => job.document_id === docKey)?.status === 'processing' ? 'Processing' : 'Queued'}
+                          {displayStatus(doc)}
                         </span>
                         {!isGuest && (
                           <button
@@ -1210,6 +1239,7 @@ export function CollectionsView({
                             disabled={downloadingDocId === (doc.document_id || doc.id)}
                             className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded text-[11px] transition cursor-pointer border border-slate-700"
                             title="Download original document"
+                            aria-label={`Download ${doc.title}`}
                           >
                             {downloadingDocId === (doc.document_id || doc.id) ? '…' : <Icon name="download" size={16} />}
                           </button>
@@ -1222,6 +1252,7 @@ export function CollectionsView({
                             }}
                             className="px-2 py-1 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 hover:text-rose-100 rounded text-[11px] transition cursor-pointer border border-rose-800/60"
                             title="Delete this document permanently"
+                            aria-label={`Delete ${doc.title}`}
                           >
                             <Icon name="trash" size={16} />
                           </button>
@@ -1230,6 +1261,8 @@ export function CollectionsView({
                     </div>
                   );
                 })}
+                {filteredDocuments.length > documentLimit && <button type="button" className="button button-outlined"
+                  onClick={() => setDocumentLimit(documentLimit + 40)}>Show more documents</button>}
               </div>
             )}
           </div>

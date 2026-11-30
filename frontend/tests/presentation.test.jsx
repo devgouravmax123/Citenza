@@ -273,3 +273,30 @@ test('9. EvidenceCard: preserves document metadata, page numbers, and source lin
   assert.match(html, /Page 13/);
   assert.doesNotMatch(html, /acme_sec_p13_01/);
 });
+import { followUpRequest } from '../src/researchSession';
+import { csvCell, exportFilename } from '../src/researchExports';
+import { pdfBoxInPoints } from '../src/pdfGeometry';
+
+test('contextual follow-ups retain scoped user questions and only a single relevant source', () => {
+  const earlier = { question: 'Explain the scope '.repeat(35), collectionId: 'first', documentId: 'doc' };
+  const followUp = followUpRequest({ query: 'Explain this further.', collection_id: 'first' }, earlier);
+  assert.match(followUp.query, /Earlier question: Explain the scope/);
+  assert.equal(followUp.document_id, 'doc');
+  assert(followUp.query.length < 250);
+  assert.equal(followUpRequest({ query: 'Compare it with the previous report.', collection_id: 'first' }, earlier).document_id, undefined);
+  assert.deepEqual(followUpRequest({ query: 'Explain this further.', collection_id: 'second' }, earlier),
+    { query: 'Explain this further.', collection_id: 'second' });
+});
+
+test('spreadsheet exports escape formulas and keep filenames within a flat download path', () => {
+  assert.equal(csvCell(' =SUM(1,2)'), '"\' =SUM(1,2)"');
+  assert.equal(csvCell('\u200b＝1'), '"\'\u200b＝1"');
+  assert.equal(csvCell('“text”, "second"'), '"“text”, ""second"""');
+  assert.equal(exportFilename('../..\\%2Fnotes', 'csv'), 'citenza-2fnotes.csv');
+});
+
+test('PDF evidence geometry rejects missing or out-of-page coordinates', () => {
+  assert.deepEqual(pdfBoxInPoints([15, 10, 60, 25], [0, 0, 100, 200]), [15, 175, 60, 190]);
+  assert.equal(pdfBoxInPoints([15, 10, 110, 25], [0, 0, 100, 200]), null);
+  assert.equal(pdfBoxInPoints([15, 10, Number.NaN, 25], [0, 0, 100, 200]), null);
+});

@@ -63,6 +63,7 @@ class ResearchSource(ResearchModel):
     title: str
     version_number: int
     is_latest: bool
+    sha256: str | None = None
     issue_date: date | None = None
     effective_date: date | None = None
 

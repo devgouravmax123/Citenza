@@ -144,7 +144,11 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
       </aside>}
       {preview && preview.page_start && token && selectedCollection && <Suspense fallback={<p role="status">Opening PDF viewer…</p>}>
         <PdfPreview key={preview.source_chunk_id} workspaceId={workspaceId} collectionId={selectedCollection.collection_id}
-          documentId={preview.document_id} page={preview.page_start} title={preview.title || 'Source document'} token={token} onClose={() => setPreview(null)} />
+          documentId={preview.document_id} page={preview.page_start} title={preview.title || 'Source document'} token={token}
+          locator={preview.source_locator} excerpt={preview.excerpt_text}
+          checksum={claims.flatMap(claim => claim.citations || []).find(citation => citation.source_chunk_id === preview.source_chunk_id
+            && citation.document_id === preview.document_id)?.sha256}
+          onClose={() => setPreview(null)} />
       </Suspense>}
     </section>
   );

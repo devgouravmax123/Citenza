@@ -31,6 +31,7 @@ export function QueryHistoryView({
 
   // Search filter
   const [searchFilter, setSearchFilter] = useState('');
+  const [historyCollection, setHistoryCollection] = useState('');
 
   // Selected detail state
   const [selectedDetail, setSelectedDetail] = useState<QueryHistoryDetail | null>(null);
@@ -133,6 +134,7 @@ export function QueryHistoryView({
   const historyText = (text: string, id: string) => text.replaceAll(` (${id})`, '').replaceAll(`'${id}'`, `'${collectionName(id)}'`);
 
   const filteredItems = historyItems.filter((item) => {
+    if (historyCollection && item.collection_id !== historyCollection) return false;
     if (!searchFilter.trim()) return true;
     const q = searchFilter.toLowerCase();
     return (
@@ -230,19 +232,30 @@ export function QueryHistoryView({
               />
               <span className="absolute left-3 top-2.5 text-slate-500"><Icon name="search" size={15} /></span>
             </div>
-            <span className="text-xs text-slate-400 shrink-0">
+            {collections.length > 1 && <label className="field-label">History collection
+              <select value={historyCollection} onChange={event => {
+                detailRequest.current?.abort();
+                setSelectedDetail(null);
+                setIsDetailLoading(false);
+                setHistoryCollection(event.target.value);
+              }}>
+                <option value="">All collections</option>
+                {collections.map(collection => <option key={collection.collection_id} value={collection.collection_id}>{collection.name}</option>)}
+              </select>
+            </label>}
+            <span className="text-xs text-slate-400 shrink-0" role="status">
               {filteredItems.length} of {totalCount} records
             </span>
           </div>
 
           {error && (
-            <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-xl text-xs text-rose-300">
+            <div role="alert" className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-xl text-xs text-rose-300">
               {error}
             </div>
           )}
 
           {isLoading ? (
-            <div className="p-12 text-center text-slate-400 text-xs animate-pulse">
+            <div role="status" className="p-12 text-center text-slate-400 text-xs">
               Loading research history...
             </div>
           ) : filteredItems.length === 0 ? (
@@ -250,9 +263,9 @@ export function QueryHistoryView({
               <div className="text-2xl">📜</div>
               <p className="font-semibold text-slate-300">No Query History Records Found</p>
               <p className="text-slate-500 max-w-sm mx-auto">
-                {searchFilter
+                {searchFilter || historyCollection
                   ? 'No past inquiries matched your search criteria.'
-                  : 'Start asking questions in the Ask AI tab to build your research ledger.'}
+                  : 'Ask a question from AI Research to start your history.'}
               </p>
             </div>
           ) : (

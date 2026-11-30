@@ -1,17 +1,20 @@
-import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
+import { useId } from 'react';
+import { setTheme, useThemeSettings, type ThemePreference } from '../theme';
 
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+  const { theme } = useThemeSettings();
   const label = theme === 'dark' ? 'Use light theme' : 'Use dark theme';
   return <button type="button" className="icon-button theme-toggle" title={label} aria-label={label}
-    onClick={() => {
-      const next = theme === 'dark' ? 'light' : 'dark';
-      setTheme(next);
-      try { localStorage.setItem('citenza-theme', next); } catch { /* Theme still applies for this session. */ }
-    }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>;
+    onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>;
+}
+
+export function ThemePreferenceField() {
+  const { mode } = useThemeSettings();
+  const id = useId();
+  return <div className="field-label"><label htmlFor={id}>Theme</label>
+    <select id={id} value={mode} onChange={event => setTheme(event.target.value as ThemePreference)}>
+      <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+    </select>
+  </div>;
 }

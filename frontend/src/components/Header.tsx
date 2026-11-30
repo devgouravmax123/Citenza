@@ -21,12 +21,16 @@ interface HeaderProps {
 export const Header = ({ apiStatus, selectedCollection, activeTab = 'dashboard', onSelectTab,
   onRetryHealth, onNewResearch }: HeaderProps) => {
   const { isGuest, isAuthenticated } = useAuth();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('citenza-sidebar') === 'collapsed'; } catch { return false; }
+  });
   const [isMenuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   function closeMenu() {
     menu.current?.close();
     setMenuOpen(false);
+    if (isMenuOpen && !matchMedia('(min-width: 901px)').matches) opener.current?.focus();
   }
   const items: { id: NavTab; label: string; icon: IconName }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: 'home' },
@@ -73,13 +77,16 @@ export const Header = ({ apiStatus, selectedCollection, activeTab = 'dashboard',
       <div className="sidebar-brand">
         <button type="button" className="brand" aria-label="Citenza dashboard" onClick={() => navigate('dashboard')}><span className="brand-mark"><Icon name="logo" /></span><span>Citenza</span></button>
         <button type="button" className="icon-button sidebar-collapse" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><Icon name="panel" /></button>
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} onClick={() => {
+            setCollapsed(!collapsed);
+            try { localStorage.setItem('citenza-sidebar', collapsed ? 'expanded' : 'collapsed'); } catch { /* Session preference still applies. */ }
+          }}><Icon name="panel" /></button>
       </div>
       {navigation()}
       <div className="sidebar-footer"><Icon name="lock" size={15} /><span>{isGuest ? 'Temporary guest workspace' : 'Private workspace'}</span></div>
     </aside>
     <header className="shell-header">
-      <button type="button" className="icon-button mobile-menu-button" aria-label="Open navigation" aria-expanded={isMenuOpen} onClick={() => setMenuOpen(true)}><Icon name="menu" /></button>
+      <button type="button" ref={opener} className="icon-button mobile-menu-button" aria-label="Open navigation" aria-expanded={isMenuOpen} onClick={() => setMenuOpen(true)}><Icon name="menu" /></button>
       <div className="shell-breadcrumb"><span>{current}</span>{selectedCollection && <><span aria-hidden="true">/</span><strong>{selectedCollection.name}</strong></>}</div>
       <div className="shell-controls">
         {apiStatus === 'checking' && <span role="status" className="shell-connection">Connecting…</span>}

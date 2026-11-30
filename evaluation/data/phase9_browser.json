@@ -1,0 +1,111 @@
+{
+    "checks":  [
+                   "keyboard skip link",
+                   "sign-in keyboard focus return",
+                   "isolated guest collection",
+                   "two-file upload to indexed",
+                   "Quick Ask and bounded follow-up",
+                   "comparison, TXT excerpt, Markdown, text, CSV and authorized print payload",
+                   "claim verification with an indexed source",
+                   "failed and canceled research requests recover",
+                   "version-checked PDF rendering and index-coordinate highlight",
+                   "eight widths and mobile keyboard focus return",
+                   "system, light and dark theme preference",
+                   "history, cross-guest denial, and erasure revocation"
+               ],
+    "widths":  [
+                   320,
+                   360,
+                   390,
+                   768,
+                   1024,
+                   1280,
+                   1440,
+                   1920
+               ],
+    "axe":  {
+                "landing":  {
+                                "passes":  19,
+                                "violations":  [
+
+                                               ]
+                            },
+                "sign in":  {
+                                "passes":  19,
+                                "violations":  [
+
+                                               ]
+                            },
+                "document library":  {
+                                         "passes":  27,
+                                         "violations":  [
+
+                                                        ]
+                                     },
+                "advanced comparison":  {
+                                            "passes":  28,
+                                            "violations":  [
+
+                                                           ]
+                                        },
+                "dark comparison":  {
+                                        "passes":  28,
+                                        "violations":  [
+
+                                                       ]
+                                    },
+                "PDF preview":  {
+                                    "passes":  21,
+                                    "violations":  [
+
+                                                   ]
+                                }
+            },
+    "baseline":  {
+                     "firstIdleMs":  727,
+                     "assets":  [
+                                    "index-Bf4llPZg.js",
+                                    "jsx-runtime-DLNB9Qsn.js",
+                                    "client-yVHLgk3k.js",
+                                    "index-B1evdMT-.css"
+                                ],
+                     "landingHeapBytes":  2642212,
+                     "apiRequests":  15,
+                     "statusPollRequests":  2
+                 },
+    "candidate":  {
+                      "firstIdleMs":  730,
+                      "assets":  [
+                                     "index-DRIIu-db.js",
+                                     "jsx-runtime-DLNB9Qsn.js",
+                                     "client-CqfRgd0z.js",
+                                     "index-4Tiwpgi_.css",
+                                     "research-BzHdJVdl.js"
+                                 ],
+                      "landingHeapBytes":  2777612,
+                      "uploadToBothReadyMs":  8580,
+                      "printBytes":  23465,
+                      "previewHeapBytes":  23469716,
+                      "apiRequests":  43,
+                      "statusPollRequests":  6
+                  },
+    "responsiveViews":  [
+                            "landing",
+                            "sign-in dialog",
+                            "document library",
+                            "comparison and extracted citation",
+                            "PDF preview",
+                            "research history",
+                            "guest settings"
+                        ],
+    "passed":  true,
+    "member":  {
+                   "checks":  [
+                                  "math_notation_and_context",
+                                  "member_workflow_and_document_revocation"
+                              ],
+                   "provider_requests":  0,
+                   "passed":  true
+               },
+    "checksPassed":  14
+}

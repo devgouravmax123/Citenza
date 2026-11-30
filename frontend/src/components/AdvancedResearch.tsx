@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   fetchResearchSources, researchModes, runResearch, validateResearch,
   type FieldKind, type ResearchFinding, type ResearchMode, type ResearchResult, type ResearchSource,
 } from '../api/research';
 import type { CollectionSummary } from '../types/query';
+
+const PdfPreview = lazy(() => import('./PdfPreview'));
 
 type Props = {
   token: string;
@@ -18,6 +21,19 @@ const sourceName = (source: ResearchSource) => source.title + ' · Version ' + s
 const readable = (word: string) => word.charAt(0).toUpperCase() + word.slice(1).replaceAll('_', ' ');
 const inputs = (value: string) => value.split(/[,\n]/).map(item => item.trim()).filter(Boolean);
 const statusText = { complete: 'Research complete', partial: 'Partial research result', insufficient: 'Evidence not established' };
+const modeHelp: Record<ResearchMode, string> = {
+  auto: 'Suggest a research workflow from your objective.',
+  question: 'Find passages that address a specific question.',
+  summary: 'Read an introductory extract from each selected version.',
+  deep_research: 'Investigate bounded subquestions across the selected versions.',
+  comparison: 'Compare selected versions by the dimensions you specify.',
+  claim_verification: 'Check an explicit claim against statements in your sources.',
+  contradictions: 'Inspect differences in requirements, scope, units and dates.',
+  version_comparison: 'Review changes between an older and a newer version.',
+  extraction: 'Collect structured values with their original units and source locations.',
+  gaps: 'Find stated limitations and questions the selected sources leave open.',
+  report: 'Prepare a structured report with linked excerpts and limitations.',
+};
 
 export default function AdvancedResearch({ token, workspaceId, collectionId, collections, selectCollection }: Props) {
   const [mode, setMode] = useState<ResearchMode>('deep_research');
@@ -33,8 +49,13 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
   const [error, setError] = useState('');
   const [result, setResult] = useState<ResearchResult | null>(null);
   const [activeEvidence, setActiveEvidence] = useState<string>();
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [actionStatus, setActionStatus] = useState('');
+  const [printText, setPrintText] = useState('');
   const pendingAction = useRef<AbortController | null>(null);
+  const activeRun = useRef<AbortController | null>(null);
   const sourceHeading = useRef<HTMLHeadingElement>(null);
+  const citationOpener = useRef<HTMLButtonElement>(null);
   const scope = { collection_id: collectionId, workspace_id: workspaceId || undefined };
 
   useEffect(() => {
@@ -62,6 +83,8 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       const { signal } = current;
       validateResearch(result, token, signal).catch(() => {
         if (!signal.aborted) {
+          setShowOriginal(false);
+          setPrintText('');
           setActiveEvidence(undefined);
           setResult(null);
           setError('Research sources changed or could not be verified. Run the research again.');
@@ -73,17 +96,30 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
   }, [result, token]);
 
   useEffect(() => { if (activeEvidence) sourceHeading.current?.focus(); }, [activeEvidence]);
+  useEffect(() => {
+    if (!printText) return;
+    const clearPrint = () => setPrintText('');
+    window.addEventListener('afterprint', clearPrint, { once: true });
+    const expiry = window.setTimeout(clearPrint, 120_000);
+    window.print();
+    return () => { window.clearTimeout(expiry); window.removeEventListener('afterprint', clearPrint); };
+  }, [printText]);
 
   function clear() {
     pendingAction.current?.abort();
+    activeRun.current = null;
     setPending(false);
     setResult(null);
     setActiveEvidence(undefined);
+    setShowOriginal(false);
+    setActionStatus('');
+    setPrintText('');
     setError('');
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (activeRun.current) return;
     clear();
     const chosen = selected.map(id => sources.find(source => source.version_id === id)).filter(source => source !== undefined);
     const fieldList = mode === 'extraction' ? inputs(fields).map(line => {
@@ -101,6 +137,7 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
     }
     const controller = new AbortController();
     pendingAction.current = controller;
+    activeRun.current = controller;
     setPending(true);
     try {
       const data = await runResearch({
@@ -109,26 +146,37 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       }, token, controller.signal);
       if (!controller.signal.aborted) setResult(data);
     } catch (err) {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Research is temporarily unavailable.');
+      if (!controller.signal.aborted) setError(err instanceof DOMException && err.name === 'TimeoutError'
+        ? 'Research timed out. Try again when the connection is available.'
+        : err instanceof Error ? err.message : 'Research is temporarily unavailable.');
     } finally {
-      if (!controller.signal.aborted) setPending(false);
+      if (activeRun.current === controller) {
+        activeRun.current = null;
+        setPending(false);
+      }
     }
   }
 
-  async function inspect(id: string) {
-    if (!result) return;
+  async function withCurrentSources(action: (data: ResearchResult, signal: AbortSignal) => Promise<void> | void) {
+    if (!result || activeRun.current) return;
     pendingAction.current?.abort();
     const controller = new AbortController();
     pendingAction.current = controller;
     try {
       await validateResearch(result, token, controller.signal);
-      if (!controller.signal.aborted) setActiveEvidence(id);
     } catch {
       if (!controller.signal.aborted) {
+        setShowOriginal(false);
+        setPrintText('');
         setActiveEvidence(undefined);
         setResult(null);
         setError('The selected source is no longer available. Run the research again with the current documents.');
       }
+      return;
+    }
+    if (!controller.signal.aborted) {
+      try { await action(result, controller.signal); }
+      catch { if (!controller.signal.aborted) setActionStatus('The operation did not finish. Try again.'); }
     }
   }
 
@@ -136,9 +184,18 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
   const choices = sources.filter(source => historical || source.is_latest);
   const evidence = result?.evidence.find(item => item.id === activeEvidence);
   const evidenceSource = result?.sources.find(item => item.version_id === evidence?.version_id);
+  const citationNumbers = new Map(result?.evidence.map((item, index) => [item.id, index + 1]));
   const sourceButtons = (ids: string[], label: string) => ids.map((id, index) =>
-    <button className="button button-outlined" type="button" key={id} onClick={() => void inspect(id)}>
-      {label} {index + 1}
+    <button className="button button-outlined" type="button" key={id} onClick={event => {
+      const opener = event.currentTarget;
+      void withCurrentSources(() => {
+        citationOpener.current = opener;
+        setActiveEvidence(id);
+        setShowOriginal(false);
+        sourceHeading.current?.focus();
+      });
+    }}>
+      {label} {citationNumbers.get(id) ?? index + 1}
     </button>);
 
   function findingContent(item: ResearchFinding, paired = false) {
@@ -151,7 +208,12 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       {opposing && <blockquote>{paired && <strong>After </strong>}{opposing}</blockquote>}
       {item.note && <p>{item.note}</p>}
       <div className="phase8-actions">{sourceButtons(item.evidence_ids, paired ? 'Older citation' : 'Citation')}
-        {sourceButtons(item.opposing_evidence_ids, paired ? 'Newer citation' : 'Other citation')}</div>
+        {sourceButtons(item.opposing_evidence_ids, paired ? 'Newer citation' : 'Other citation')}
+        {(quote || item.value || opposing) && <button className="button button-quiet" type="button"
+          onClick={() => void withCurrentSources(async () => {
+            await navigator.clipboard.writeText([item.label, item.value || quote, opposing].filter(Boolean).join('\n'));
+            setActionStatus('Finding copied.');
+          })}>Copy finding</button>}</div>
     </div>;
   }
 
@@ -170,6 +232,7 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
           {researchModes.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
+      <p className="form-note">{modeHelp[mode]}</p>
       <label className="field-label">{mode === 'claim_verification' ? 'Claim to verify' : 'Research objective'}
         <textarea rows={3} value={objective} maxLength={1000} onChange={event => setObjective(event.target.value)} />
       </label>
@@ -214,9 +277,24 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       </div>
     </form>
     {error && <p className="state-panel" role="alert">{error}</p>}
+    {actionStatus && <p role="status" className="form-note">{actionStatus}</p>}
     {pending && <p className="state-panel" role="status">Examining selected document versions…</p>}
-    {result && <section className="answer-card" aria-label="Research result">
+    <div className={'research-output' + (evidence ? ' research-output-with-source' : '')}>
+    {result && <section className="answer-card research-findings" aria-label="Research result">
       <h2>{statusText[result.status]}</h2>
+      <p className="form-note">{result.sources.length} selected versions · {result.evidence.length} source excerpts</p>
+      <div className="export-actions" role="group" aria-label="Research exports">
+        {(['md', 'txt', ...(result.mode === 'comparison' || result.mode === 'extraction' ? ['csv'] : [])] as ('md' | 'txt' | 'csv')[])
+          .map(format => <button key={format} type="button" className="button button-outlined"
+            onClick={() => void withCurrentSources(async (data, signal) => {
+              const exports = await import('../researchExports');
+              if (!signal.aborted) exports.downloadResearch(data, format);
+            })}>{({ md: 'Markdown', txt: 'Plain text', csv: 'CSV' })[format]}</button>)}
+        <button type="button" className="button button-outlined" onClick={() => void withCurrentSources(async (data, signal) => {
+          const exports = await import('../researchExports');
+          if (!signal.aborted) setPrintText(exports.researchExport(data, 'txt'));
+        })}>Print / Save as PDF</button>
+      </div>
       {result.claim_outcome && <p>Claim outcome {readable(result.claim_outcome)}</p>}
       {result.mode === 'comparison' ? <div className="research-table" role="region" aria-label="Document comparison" tabIndex={0}>
         <table><thead><tr><th scope="col">Dimension</th>{result.sources.map(source =>
@@ -240,10 +318,24 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       {result.markdown && <details><summary>Markdown report</summary><pre>{result.markdown}</pre></details>}
     </section>}
     {evidence && evidenceSource && <aside className="evidence-panel" aria-label="Research citation">
-      <h2 ref={sourceHeading} tabIndex={-1}>{sourceName(evidenceSource)}</h2>
+      <div className="source-heading"><h2 ref={sourceHeading} tabIndex={-1}>{sourceName(evidenceSource)}</h2>
+        <button type="button" className="button button-quiet" onClick={() => {
+          setActiveEvidence(undefined);
+          if (citationOpener.current?.isConnected) citationOpener.current.focus();
+        }}>Close citation</button></div>
       <p>{evidence.locator.label}</p>
+      <p className="form-note">{evidence.locator.format === 'pdf' ? 'Indexed excerpt' : `Extracted ${evidence.locator.format.toUpperCase()} preview`}</p>
       <blockquote>{evidence.excerpt}</blockquote>
       {evidence.locator.limitation && <p>{evidence.locator.limitation}</p>}
+      {evidence.locator.format === 'pdf' && evidence.locator.page && evidenceSource.sha256 && <button
+        type="button" className="button button-outlined" onClick={() => void withCurrentSources(() => setShowOriginal(true))}>Preview cited page</button>}
+      {showOriginal && evidence.locator.page && <Suspense fallback={<p role="status">Opening PDF viewer…</p>}>
+        <PdfPreview key={evidence.id} collectionId={collectionId} workspaceId={workspaceId} documentId={evidence.document_id}
+          page={evidence.locator.page} locator={evidence.locator} checksum={evidenceSource.sha256} excerpt={evidence.excerpt}
+          title={evidenceSource.title} token={token} onClose={() => setShowOriginal(false)} />
+      </Suspense>}
     </aside>}
+    </div>
+    {printText && createPortal(<div className="research-print"><pre>{printText}</pre></div>, document.body)}
   </div>;
 }

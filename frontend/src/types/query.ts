@@ -96,6 +96,7 @@ export interface QueryRequest {
   top_k?: number;
   include_superseded?: boolean;
   collection_id?: string;
+  document_id?: string;
 }
 
 export interface QueryResponse {

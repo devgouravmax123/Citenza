@@ -1,0 +1,38 @@
+{
+  "startup_ms": 17908.1,
+  "profile": "phase9",
+  "ordinary": {
+    "samples": 20,
+    "p50_ms": 246.9,
+    "p95_ms": 297.19,
+    "max_response_bytes": 3784
+  },
+  "deep_research": {
+    "samples": 12,
+    "p50_ms": 203.84,
+    "p95_ms": 593.51,
+    "max_response_bytes": 4769
+  },
+  "comparison": {
+    "samples": 12,
+    "p50_ms": 202.5,
+    "p95_ms": 296.31,
+    "max_response_bytes": 2777
+  },
+  "extraction": {
+    "samples": 12,
+    "p50_ms": 203.35,
+    "p95_ms": 298.12,
+    "max_response_bytes": 2208
+  },
+  "revalidate": {
+    "samples": 12,
+    "p50_ms": 105.23,
+    "p95_ms": 198.51,
+    "max_response_bytes": 14
+  },
+  "occupied_research_slot_http": 503,
+  "ordinary_during_occupied_slot_http": 200,
+  "peak_pg_connections_in_use": 2,
+  "peak_api_rss_mib": 128.75
+}

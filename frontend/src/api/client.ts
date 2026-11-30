@@ -363,13 +363,49 @@ export async function createWorkspaceCollection(
 /**
  * Uploads a PDF document to a private collection to start ingestion.
  */
+export interface UploadTransfer {
+  signal: AbortSignal;
+  progress: (loaded: number, total: number) => void;
+}
+
+function postDocument(url: string, body: FormData, token: string, transfer?: UploadTransfer): Promise<Response> {
+  if (!transfer) return fetch(url, { method: 'POST', headers: buildHeaders(token), body });
+
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const abort = () => request.abort();
+    const done = () => transfer.signal.removeEventListener('abort', abort);
+    if (transfer.signal.aborted) {
+      reject(new DOMException('Upload canceled.', 'AbortError'));
+      return;
+    }
+    request.open('POST', url);
+    request.setRequestHeader('Authorization', 'Bearer ' + token.trim());
+    request.setRequestHeader('Accept', 'application/json');
+    request.timeout = 90_000;
+    request.upload.onprogress = event => {
+      if (event.lengthComputable) transfer.progress(event.loaded, event.total);
+    };
+    request.onload = () => {
+      done();
+      resolve(new Response(request.responseText, { status: request.status, statusText: request.statusText }));
+    };
+    request.onerror = () => { done(); reject(new Error('Connection interrupted during upload. Check the library before retrying.')); };
+    request.ontimeout = () => { done(); reject(new Error('Upload timed out. Check the library before retrying.')); };
+    request.onabort = () => { done(); reject(new DOMException('Upload canceled.', 'AbortError')); };
+    transfer.signal.addEventListener('abort', abort, { once: true });
+    request.send(body);
+  });
+}
+
 export async function uploadCollectionDocument(
   workspaceId: string,
   collectionId: string,
   file: File,
   title: string | undefined,
   circularNumber: string | undefined,
-  token: string
+  token: string,
+  transfer?: UploadTransfer,
 ): Promise<DocumentUploadResponse> {
   const formData = new FormData();
   formData.append('file', file);
@@ -380,13 +416,9 @@ export async function uploadCollectionDocument(
     formData.append('circular_number', circularNumber.trim());
   }
 
-  const response = await fetch(
+  const response = await postDocument(
     `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}/upload`,
-    {
-      method: 'POST',
-      headers: buildHeaders(token),
-      body: formData,
-    }
+    formData, token, transfer,
   );
 
   if (!response.ok) {
@@ -611,6 +643,7 @@ export async function queryDocuments(
     top_k: request.top_k ?? 5,
     include_superseded: request.include_superseded ?? false,
     collection_id: request.collection_id,
+    document_id: request.document_id,
   };
 
   const controller = new AbortController();
@@ -828,7 +861,8 @@ export async function uploadGuestDocument(
   collectionId: string,
   file: File,
   title: string | undefined,
-  token: string
+  token: string,
+  transfer?: UploadTransfer,
 ): Promise<GuestUploadResponse> {
   const formData = new FormData();
   formData.append('collection_id', collectionId);
@@ -837,14 +871,7 @@ export async function uploadGuestDocument(
     formData.append('title', title.trim());
   }
 
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/upload`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token.trim()}`,
-      Accept: 'application/json',
-    },
-    body: formData,
-  });
+  const response = await postDocument(`${API_BASE_URL}/api/v1/guest/upload`, formData, token, transfer);
 
   if (!response.ok) {
     throw await parseErrorResponse(response, 'Failed to upload guest document.');

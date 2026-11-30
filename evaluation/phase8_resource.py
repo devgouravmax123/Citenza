@@ -36,7 +36,10 @@ def main():
 
     settings = get_settings()
     assert get_settings().synthesis_provider == "mock"
-    assert "127.0.0.1:5432/citenza_phase8_browser" in settings.database_url
+    profile = fixture["profile"]
+    assert profile in {"phase7", "phase8", "phase9"}
+    database = "citenza_phase9_browser" if profile == "phase9" else "citenza_phase8_browser"
+    assert settings.database_url.rsplit("/", 1) == ["postgresql+psycopg://sebi_api@127.0.0.1:5432", database]
     engine = get_api_repository_factory(settings).session_factory.kw["bind"]
     open_connections = peak = 0
 
@@ -65,7 +68,7 @@ def main():
         query = {"collection_id": collection, "query": "How long is archive retention for Nordic subscribers?"}
         timed(client, "/api/v1/query", query, headers, 1, check_ordinary)
         report["ordinary"] = timed(client, "/api/v1/query", query, headers, 20, check_ordinary)
-        if fixture["profile"] == "phase8":
+        if profile in {"phase8", "phase9"}:
             from app.api.v1.research import _research_slot
 
             route = "/api/v1/research/v1"
@@ -77,6 +80,11 @@ def main():
                 ("extraction", {"fields": [{"name": "Deadline", "kind": "date"}]}),
             ):
                 report[mode] = timed(client, route, common | {"mode": mode} | extra, headers, 12, check_research)
+            if profile == "phase9":
+                def check_current(reply):
+                    assert reply["valid"] is True
+
+                report["revalidate"] = timed(client, route + "/validate", common, headers, 12, check_current)
             assert _research_slot.acquire(blocking=False)
             try:
                 with ThreadPoolExecutor(max_workers=2) as clients:

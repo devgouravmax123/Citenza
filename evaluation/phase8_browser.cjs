@@ -4,8 +4,9 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const { chromium } = require(process.env.CITENZA_PLAYWRIGHT || 'playwright-core');
 
-const WEB = 'http://127.0.0.1:5176';
-const API = 'http://127.0.0.1:8193/api/v1';
+const WEB = process.env.CITENZA_WEB || 'http://127.0.0.1:5176';
+const API = process.env.CITENZA_API || 'http://127.0.0.1:8193/api/v1';
+assert([WEB, API].every(url => new URL(url).origin.match(/^http:\/\/127\.0\.0\.1:\d+$/)));
 const RESEARCH = '/research/v1';
 const [output, equationPdf, only] = process.argv.slice(2);
 assert(output && equationPdf, 'Provide a new report path and the synthetic Phase 7 equations PDF.');
