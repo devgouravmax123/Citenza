@@ -9,6 +9,7 @@ from collections import Counter
 
 from app.schemas.document import ChunkRecord, DocumentRecord
 from app.schemas.retrieval import RetrievalResult, RetrievalResponse, RetrievalFilter
+from app.retrieval.document_intent import document_focus, evidence_priority
 from app.retrieval.tokenizer import tokenize_text
 
 
@@ -158,16 +159,22 @@ class BM25Index:
         return self
 
     def overview(self, query: str, top_k: int, filters: Optional[RetrievalFilter]) -> RetrievalResponse:
-        """Return introductory passages in source order, with one per document first."""
-        eligible = sorted(
-            (
-                chunk for chunk in self.chunks
-                if chunk.document_id in self.doc_metadata
-                and _matches_filter(chunk, self.doc_metadata[chunk.document_id], filters)
-                and any(len(word) > 2 for word in chunk.text.split())
-            ),
-            key=lambda chunk: (chunk.page_start, chunk.page_end, chunk.chunk_id),
-        )
+        """Rank section evidence within the authorized scope, preserving document coverage."""
+        focus = document_focus(query) or "overview"
+        ranked = []
+        for chunk in self.chunks:
+            doc = self.doc_metadata.get(chunk.document_id)
+            if (doc and _matches_filter(chunk, doc, filters) and len(chunk.text.split()) >= 5
+                    and chunk.metadata.get("element_type") not in {"equation", "table", "figure", "heading"}):
+                priority = evidence_priority(focus, chunk.text, chunk.metadata.get("section_heading") or "")
+                if priority:
+                    # The title helps distinguish opening prose from unlabelled front matter.
+                    title_match = (focus in {"plain", "overview"} and chunk.page_start == 1
+                                   and bool(self.titles.get(doc.document_id, set()) & set(tokenize_text(chunk.text))))
+                    ranked.append((2 * priority + int(title_match), chunk))
+        ranked.sort(key=lambda row: (-row[0], row[1].page_start, row[1].metadata.get("chunk_index") or 0,
+                                     row[1].chunk_id))
+        eligible = [chunk for _, chunk in ranked]
         first = {}
         remaining = []
         for chunk in eligible:

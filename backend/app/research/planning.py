@@ -48,8 +48,10 @@ def dimension_terms(label: str) -> set[str]:
 def research_plan(request: ResearchRequest):
     planned = plan_query(request.objective)
     mode = request.mode
-    if mode == "auto":
-        automatic = {"summary": "summary", "comparison": "comparison", "multi_part": "deep_research"}
+    if mode == "auto" and planned.intent == "summary":
+        mode = "summary"
+    elif mode == "auto":
+        automatic = {"comparison": "comparison", "multi_part": "deep_research"}
         mode = next((action for action, pattern in _ROUTES if re.search(pattern, request.objective, re.I)),
                     automatic.get(planned.intent, "question"))
     fields = request.fields or list(_DEFAULT_FIELDS)
@@ -66,7 +68,7 @@ def research_plan(request: ResearchRequest):
     elif mode == "contradictions":
         labels = [request.objective.strip() or "Check comparable source statements"]
     elif mode == "summary":
-        labels = ["Document overview"]
+        labels = [request.objective.strip() or "Summarize the selected documents"]
     elif mode == "experimental" and re.match(r"^\s*(?:calculate|evaluate|equivalence)\s*:", request.objective, re.I):
         labels = [request.objective.strip()]
     else:

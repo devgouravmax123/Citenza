@@ -7,6 +7,7 @@ import re
 from app.research.evidence import EvidenceLedger, LimitReached, Passage, ResearchDocument
 from app.research.planning import dimension_terms, terms
 from app.research.statements import compare_statements, fact_context_safe, normalized, read_statement
+from app.retrieval.document_intent import document_focus, evidence_priority
 from app.retrieval.query_plan import plan_query
 
 
@@ -85,10 +86,17 @@ class ResearchWorkflows:
 
     def excerpts(self, question, mode):
         selected_passages = []
+        focus = document_focus(question)
+        if not focus and plan_query(question).summary_title:
+            focus = "overview"
         for doc in self.documents:
-            if mode == "summary":
-                parts = (part for part in self.ledger.spans(doc) if len(part.text.split()) >= 7)
-                selected = next(parts, None)
+            if focus and mode in {"summary", "question", "deep_research", "report"}:
+                self.ledger.take_pass()
+                ranked = ((evidence_priority(focus, part.text,
+                                             part.chunk.metadata.get("section_heading") or ""), part)
+                          for part in self.ledger.spans(doc) if len(part.text.split()) >= 5
+                          and _kind(part) not in {"figure", "equation", "table", "heading"})
+                selected = max((row for row in ranked if row[0]), key=lambda row: row[0], default=(0, None))[1]
             else:
                 selected = self._choose(doc, question, dimension=mode == "comparison")
             if not selected:

@@ -1231,23 +1231,21 @@ class RetrievalService:
         self.reload_if_stale(collection_id=cid)
         effective_filters = self._prepare_filters_with_exclusions(cid, filters, db=db)
         generation = self.get_active_generation(collection_id=cid)
-        if self.retrieval_strategy == "adaptive":
-            plan = plan_query(query)
-            if plan.summary_title:
-                matching_ids = {
-                    chunk.document_id for chunk in generation.chunks
-                    if (doc := generation.documents.get(chunk.document_id))
-                    and doc.title.casefold().strip() == plan.summary_title.casefold().strip()
-                    and _matches_filter(chunk, doc, effective_filters)
-                }
-                if len(matching_ids) != 1:
-                    raise OverviewScopeError("Use the exact title of one indexed document, or ask for a collection overview.")
+        plan = plan_query(query)
+        if plan.singular_summary or plan.summary_title:
+            matching_ids = {
+                chunk.document_id for chunk in generation.chunks
+                if (doc := generation.documents.get(chunk.document_id))
+                and _matches_filter(chunk, doc, effective_filters)
+                and (not plan.summary_title or doc.title.strip().casefold() == plan.summary_title.casefold())
+            }
+            if plan.summary_title and len(matching_ids) != 1:
+                raise OverviewScopeError("Use the exact title of one indexed document, or ask for a collection overview.")
+            if len(matching_ids) > 1:
+                raise OverviewScopeError('Several documents are indexed. Try Summarize "Document title" or ask for a collection overview.')
+            if matching_ids:
                 effective_filters = (effective_filters or RetrievalFilter()).model_copy(
                     update={"document_id": next(iter(matching_ids))})
-            elif plan.singular_summary:
-                preview = generation.bm25_index.overview(query, 2, effective_filters)
-                if len({item.document_id for item in preview.results}) > 1:
-                    raise OverviewScopeError('Several documents are indexed. Try Summarize "Document title" or ask for a collection overview.')
         return generation.bm25_index.overview(query, top_k, effective_filters)
 
     def search_hybrid(

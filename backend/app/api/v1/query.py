@@ -3,7 +3,6 @@ Query API router implementing POST /api/v1/query.
 """
 from typing import Optional, Set, List, Dict, Any
 import logging
-import re
 from threading import Lock
 from time import monotonic
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -19,6 +18,7 @@ from app.schemas.safety_gate import (
 )
 from app.retrieval.service import RetrievalService
 from app.retrieval.snapshot_store import SnapshotIntegrityError
+from app.retrieval.document_intent import document_focus
 from app.retrieval.query_plan import has_equivalent_timing_evidence, plan_query
 from app.retrieval.service import OverviewScopeError
 from app.persistence.postgres import PostgresStorageRepositoryFactory, get_api_repository_factory
@@ -49,14 +49,6 @@ from app.models.query_history import QueryHistoryModel
 from app.persistence.models import IngestionJobModel
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-
-_OVERVIEW_QUERY = re.compile(
-    r"(?:what (?:is|are) (?:this |these |the )?(?:report|document|pdf|file|documents|reports) about"
-    r"|summari[sz]e (?:this |these |the )?(?:report|document|pdf|file|documents|reports|collection)"
-    r"|(?:give me |provide )?(?:an? )?(?:summary|overview) of (?:this |these |the )?"
-    r"(?:report|document|pdf|file|documents|reports|collection))[?.!]*", re.IGNORECASE,
-)
-
 
 def _indexing_message(db, collection, name):
     statuses = {
@@ -520,13 +512,14 @@ def query_documents(
         return QueryResponse(query=query, disposition=AnswerDisposition.CONTROLLED_ABSTENTION,
                              technical_validation_passed=True, summary_narrative=reason, abstention_reason=reason,
                              pilot_corpus_scope_limitation=collection_scope_notice, synthesis_status="ABSTAINED")
-    plan = plan_query(query) if settings.retrieval_strategy == "adaptive" else None
+    document_plan = plan_query(query)
+    plan = document_plan if settings.retrieval_strategy == "adaptive" else None
     if plan and plan.intent == "ambiguous" and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC:
         raise HTTPException(400, 'Specify the document or topic, or ask for a collection overview.')
     overview = (
         db_col is not None and not db_col.is_system and not db_col.is_public
         and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC
-        and (plan.intent == "summary" if plan else bool(_OVERVIEW_QUERY.fullmatch(query)))
+        and document_plan.intent == "summary"
     )
     top_k = request.top_k
     include_superseded = request.include_superseded
@@ -918,7 +911,10 @@ def query_documents(
         else str(grounding_policy.policy_type)
     )
 
-    answer_service = SynthesisService(ExtractiveOverviewProvider()) if overview else synthesis_service
+    answer_service = synthesis_service
+    if overview and document_focus(query) != "plain":
+        headings = {r.chunk_id: r.metadata.get("section_heading") or "" for r in relevant_results}
+        answer_service = SynthesisService(ExtractiveOverviewProvider(headings))
     synthesis_result = answer_service.synthesize_answer(
         query=query,
         verified_excerpts=gate_response.verified_excerpts,

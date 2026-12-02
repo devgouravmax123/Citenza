@@ -11,6 +11,7 @@ import logging
 import re
 from typing import Optional, List, Dict, Any
 
+from app.retrieval.document_intent import document_focus, evidence_priority
 from app.core.config import get_settings
 from app.schemas.synthesis import (
     SynthesisInput,
@@ -261,6 +262,10 @@ class SynthesisService:
         query_terms = extract_substantive_query_tokens(query)
         preferred = {item.chunk_id: [span for part in needs if part.constrained
                      for span in part.spans(item.text, source_metadata(item))] for item in candidates}
+        if isinstance(self._provider, ExtractiveOverviewProvider) and not any(part.constrained for part in needs):
+            query_terms = []
+            for item in candidates:
+                preferred[item.chunk_id] = self._provider.ranked_sentences(query, item)
         if needs and all(part.constrained for part in needs):
             # Once a question asks only for explicit requirements, unrelated matches do not enter the prompt.
             candidates = [item for item in candidates if preferred[item.chunk_id]]
@@ -419,14 +424,26 @@ class SynthesisService:
 
 
 class ExtractiveOverviewProvider:
-    """Summarize introductory evidence using complete, cited sentences."""
+    """Select source sentences for the requested document section."""
+
+    def __init__(self, headings=None):
+        self.headings = headings or {}
+
+    def ranked_sentences(self, query: str, item: SynthesisEvidenceItem) -> list[str]:
+        focus = document_focus(query) or "overview"
+        heading = self.headings.get(item.chunk_id, "")
+        scored = [(evidence_priority(focus, sentence, heading), sentence)
+                  for sentence in evidence_sentences(item.text)
+                  if 5 <= len(sentence.split()) and len(sentence) <= 480]
+        scored.sort(key=lambda row: row[0], reverse=True)
+        return [sentence for priority, sentence in scored if priority]
 
     def synthesize(self, payload: SynthesisInput) -> SynthesisOutput:
         claims = []
         seen = set()
         for item in payload.evidence_items:
-            for sentence in evidence_sentences(item.text):
-                if 8 <= len(sentence.split()) and len(sentence) <= 480 and sentence not in seen:
+            for sentence in self.ranked_sentences(payload.query, item):
+                if sentence not in seen:
                     claims.append(ClaimCitation(claim_text=sentence, supporting_chunk_ids=[item.chunk_id]))
                     seen.add(sentence)
                     break

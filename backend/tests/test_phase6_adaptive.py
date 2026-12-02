@@ -69,9 +69,10 @@ def test_deleted_generation_matrix_cannot_shift_to_different_documents():
     assert not original.compact_index.search('violet shutter', 5, RetrievalFilter(document_id='unowned')).results
 
 
-def test_ambiguous_overview_and_title_use_only_the_pinned_active_collection():
+@pytest.mark.parametrize("strategy", ["stable", "adaptive"])
+def test_ambiguous_overview_and_title_use_only_the_pinned_active_collection(strategy):
     gen = _generation('tenant_a')
-    service = SimpleNamespace(retrieval_strategy='adaptive', _validate_collection_id=str,
+    service = SimpleNamespace(retrieval_strategy=strategy, _validate_collection_id=str,
                               reload_if_stale=lambda **kw: False, get_active_generation=lambda **kw: gen,
                               _prepare_filters_with_exclusions=lambda key, filters, **_: filters)
     with pytest.raises(OverviewScopeError, match='Several documents'):

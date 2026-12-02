@@ -4,6 +4,7 @@ import re
 from time import monotonic
 
 from app.research.evidence import EvidenceLedger, LimitReached, ResearchDocument
+from app.retrieval.query_plan import plan_query
 from app.research.planning import research_plan
 from app.research.workflows import ResearchWorkflows
 from app.schemas.research import ResearchFinding, ResearchRequest, ResearchResult, ResearchUsage
@@ -51,6 +52,10 @@ def execute_research(request: ResearchRequest, documents: list[ResearchDocument]
     mode, all_steps, fields = research_plan(request)
     steps = all_steps[:request.budget.subquestions]
     ledger = EvidenceLedger(f"{request.workspace_id}/{request.collection_id}", request.budget, started)
+    document_plan = plan_query(request.objective)
+    titled = document_plan.summary_title if mode in {"summary", "question", "deep_research", "report"} else None
+    if titled:
+        documents = [doc for doc in documents if doc.source.title.strip().casefold() == titled.casefold()]
     workflows = ResearchWorkflows(ledger, documents)
     limits = ["Results apply to the selected document versions and examined passages."]
     if len(all_steps) > len(steps):
@@ -69,6 +74,11 @@ def execute_research(request: ResearchRequest, documents: list[ResearchDocument]
                   any(requests_instruction_override(step.question) for step in steps))
     if restricted:
         limits.append("Instruction overrides are outside the research scope.")
+    elif titled and len(documents) != 1:
+        limits.append("Select one indexed version with the requested title.")
+    elif (mode in {"summary", "question", "deep_research", "report"} and len(documents) > 1
+          and document_plan.singular_summary):
+        limits.append("Select one document version for this question, or ask for a collection overview.")
     elif not steps:
         limits.append("A specific research objective or claim is needed.")
     elif mode in {"version_comparison", "comparison", "contradictions"} and len(documents) < 2:
