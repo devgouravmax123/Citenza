@@ -20,11 +20,12 @@ concurrency:
 jobs:
   consume:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'workflow_dispatch' || vars.ENABLE_SCHEDULED_WORKER == 'true')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.prepare_model && 16 || 9 }}
     env:
       PYTHONPATH: backend
       APP_ENV: worker
+      WORKER_PYTHON_VERSION: '3.12.14'
       STORAGE_PROVIDER: b2
       DB_POOL_SIZE: '4'
       DB_MAX_OVERFLOW: '0'
@@ -40,10 +41,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12.14'
+          python-version: ${{ env.WORKER_PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: backend/requirements-api.lock
       - name: Install lean dependencies
+        if: inputs.prepare_model != true
         run: python -m pip install --require-hashes -r backend/requirements-api.lock
       - name: Revoke expired guests and resume guest cleanup
         if: inputs.prepare_model != true
@@ -83,43 +85,37 @@ jobs:
         with:
           path: .hf-models
           key: bge-small-v1.5-${{ hashFiles('backend/app/retrieval/dense_embedder.py') }}
-      - uses: actions/cache/restore@v4
+      - name: Restore installed worker dependencies
+        uses: actions/cache/restore@v4
         id: worker-deps-cache
         if: inputs.prepare_model == true || steps.queue.outputs.due == 'true'
         with:
-          path: ${{ runner.temp }}/ingestion-pip
-          key: ingestion-pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('backend/requirements-worker.lock') }}
+          path: ${{ runner.temp }}/ingestion-venv
+          key: ingestion-venv-v1-ubuntu24-${{ runner.arch }}-${{ env.WORKER_PYTHON_VERSION }}-${{ hashFiles('backend/requirements-worker.lock') }}
       - name: Install CPU ingestion dependencies
-        if: inputs.prepare_model == true || steps.queue.outputs.due == 'true'
-        env:
-          PIP_CACHE_DIR: ${{ runner.temp }}/ingestion-pip
-        run: python -m pip install --require-hashes -r backend/requirements-worker.lock
-      - uses: actions/cache/save@v4
+        id: worker-deps-install
         if: (inputs.prepare_model == true || steps.queue.outputs.due == 'true') && steps.worker-deps-cache.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/ingestion-pip
-          key: ${{ steps.worker-deps-cache.outputs.cache-primary-key }}
+        run: |
+          python -m venv "$RUNNER_TEMP/ingestion-venv"
+          "$RUNNER_TEMP/ingestion-venv/bin/python" -m pip install --no-cache-dir --require-hashes -r backend/requirements-worker.lock
       - name: Prepare the pinned model cache
+        id: prepare-model
         if: (inputs.prepare_model == true || steps.queue.outputs.due == 'true') && steps.model.outputs.cache-hit != 'true'
         env:
           MODEL_TIMEOUT: ${{ inputs.prepare_model && '660s' || '180s' }}
         run: |
-          timeout --kill-after=5s "$MODEL_TIMEOUT" python -c 'from app.retrieval.dense_embedder import DenseEmbedder; DenseEmbedder().embed_texts(["Model initialization fixture"])'
-      - uses: actions/cache/save@v4
-        if: (inputs.prepare_model == true || steps.queue.outputs.due == 'true') && steps.model.outputs.cache-hit != 'true'
-        with:
-          path: .hf-models
-          key: ${{ steps.model.outputs.cache-primary-key }}
+          timeout --kill-after=5s "$MODEL_TIMEOUT" "$RUNNER_TEMP/ingestion-venv/bin/python" -c 'from app.retrieval.dense_embedder import DenseEmbedder; DenseEmbedder().embed_texts(["Model initialization fixture"])'
       - name: Ensure structured parser prerequisites are available
         if: steps.queue.outputs.due == 'true' && vars.DOCUMENT_PROCESSING == 'structured_v1'
         run: |
-          if ! python -c 'import ctypes; ctypes.CDLL("libseccomp.so.2")' ||
+          worker_python="$RUNNER_TEMP/ingestion-venv/bin/python"
+          if ! "$worker_python" -c 'import ctypes; ctypes.CDLL("libseccomp.so.2")' ||
              ! command -v tesseract >/dev/null || ! tesseract --list-langs 2>/dev/null | grep -qx eng; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends libseccomp2 tesseract-ocr tesseract-ocr-eng
           fi
           tesseract --list-langs 2>/dev/null | grep -qx eng
-          python - <<'PY'
+          "$worker_python" - <<'PY'
           from pathlib import Path
           from tempfile import TemporaryDirectory
           from app.ingestion.structured_runner import extract_chunks
@@ -142,8 +138,20 @@ jobs:
         run: |
           # This public workflow must keep tenant-specific diagnostics in the restricted database.
           result=0
-          timeout --kill-after=10s 300s python -m app.ingestion.worker --exit-when-idle --max-jobs 5 --timeout-seconds 250 >/dev/null 2>&1 || result=$?
+          timeout --kill-after=10s 300s "$RUNNER_TEMP/ingestion-venv/bin/python" -m app.ingestion.worker --exit-when-idle --max-jobs 5 --timeout-seconds 250 >/dev/null 2>&1 || result=$?
           if [ "$result" -ne 0 ]; then
             echo "::error::Ingestion worker failed (exit $result)."
             exit "$result"
           fi
+      - name: Save installed worker dependencies
+        uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.worker-deps-install.outcome == 'success' }}
+        with:
+          path: ${{ runner.temp }}/ingestion-venv
+          key: ${{ steps.worker-deps-cache.outputs.cache-primary-key }}
+      - name: Save the pinned model cache
+        uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.prepare-model.outcome == 'success' }}
+        with:
+          path: .hf-models
+          key: ${{ steps.model.outputs.cache-primary-key }}

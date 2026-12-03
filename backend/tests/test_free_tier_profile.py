@@ -147,6 +147,14 @@ def test_scheduled_workflow_is_bounded_and_uses_separate_credentials():
     assert "actions/cache/save@v4" in workflow
     assert "cache-dependency-path: backend/requirements-api.lock" in workflow
     assert "steps.worker-deps-cache.outputs.cache-primary-key" in workflow
+    assert "steps.worker-deps-cache.outputs.cache-hit != 'true'" in workflow
+    assert 'python -m venv "$RUNNER_TEMP/ingestion-venv"' in workflow
+    assert '"$RUNNER_TEMP/ingestion-venv/bin/python" -m pip install --no-cache-dir --require-hashes' in workflow
+    assert '"$RUNNER_TEMP/ingestion-venv/bin/python" -m app.ingestion.worker' in workflow
+    assert "hashFiles('backend/requirements-worker.lock')" in workflow
+    assert workflow.index("Revoke expired guests") < workflow.index("Process one bounded batch")
+    assert workflow.index("Process one bounded batch") < workflow.index("Save installed worker dependencies")
+    assert workflow.index("Process one bounded batch") < workflow.index("Save the pinned model cache")
     assert "ENABLE_SCHEDULED_WORKER" in workflow
     assert "cancel-in-progress: false" in workflow
     assert "SWEEPER_DATABASE_URL" in workflow
