@@ -1,6 +1,6 @@
 # Citenza
 
-**A private document research platform with citations that lead back to the source.**
+**A full-stack, multi-tenant Retrieval-Augmented Generation (RAG) platform for private document research with source-verified citations.**
 
 Upload documents into a collection, ask questions in plain language, and open the passages that support the answer. Citenza brings document indexing, research history, and team access into one workspace.
 
@@ -22,7 +22,7 @@ Start a guest session in the demo, create a collection, and upload a sample PDF 
 
 ## Engineering highlights
 
-- **Evidence-grounded retrieval.** Scoped BM25 search to authorized collections and validated citations against the retrieved document version and verbatim excerpt. The API can return partial results or abstain when it finds insufficient evidence.
+- **RAG pipeline.** Quick Ask uses BM25 to retrieve relevant passages from the selected collection. With Groq enabled, it generates an answer using those passages as context. The server checks citations against the retrieved source text and can return a partial answer or abstain when evidence is insufficient.
 - **Asynchronous indexing.** Built a PostgreSQL-backed ingestion queue with atomic job claims, worker leases, and retries. The worker extracts text, generates CPU embeddings, and publishes a versioned search index. Upload and query requests run independently of indexing.
 - **Tenant isolation and data lifecycle.** Enforced workspace roles across collection, document, and research endpoints. Document, guest session, and account deletion revoke access and use a durable cleanup queue to remove stored artifacts.
 - **Reproducible runtime.** Packaged the web app, API, database migrations, worker, and guest cleanup in Docker Compose. The API and worker use separate database roles and share persistent storage for uploads and indexes.
