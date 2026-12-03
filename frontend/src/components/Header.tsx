@@ -98,7 +98,7 @@ export const Header = ({ apiStatus, selectedCollection, activeTab = 'dashboard',
           window.scrollTo(0, 0);
         }} onCreateWorkspace={onCreateWorkspace} />}
         <ThemeToggle />
-        <UserNav onNavigateToSession={() => navigate('session')} />
+        {(!isGuest || activeTab !== 'session') && <UserNav onNavigateToSession={() => navigate('session')} />}
       </div>
     </header>
     {isMenuOpen && <dialog ref={menu} className="mobile-navigation" aria-labelledby="navigation-title" onKeyDown={keepDialogFocus} onCancel={event => { event.preventDefault(); closeMenu(); }}

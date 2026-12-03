@@ -330,8 +330,24 @@ button.source-number:hover { border-color: var(--accent); }
 .account-details dd { margin: 3px 0 0; overflow-wrap: anywhere; font-size: 15px; }
 .account-signout { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .account-deletion { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 20px; }
-.button.account-delete-button { color: var(--danger); border-color: var(--danger); }
-.button.account-delete-button:not(:disabled):hover { background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
+.button:is(.account-delete-button, .guest-session-end) { color: var(--danger); }
+.button-outlined:is(.account-delete-button, .guest-session-end) { border-color: var(--danger); }
+.button:is(.account-delete-button, .guest-session-end):not(:disabled):hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
+.guest-session-summary { display: grid; gap: 20px; }
+.guest-session-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.guest-session-row > p { flex: 1 1 240px; }
+.guest-session-countdown { margin-block: 4px; font-size: 24px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; }
+.guest-session-usage { display: grid; gap: 8px; }
+.guest-usage-list { margin: 0; font-size: 14px; }
+.guest-usage-list > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-block: 10px; border-top: 1px solid var(--line); }
+.guest-usage-list > div:last-child { padding-block-end: 0; }
+.guest-usage-list dt { color: var(--muted); }
+.guest-usage-list dd { margin: 0; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
+.guest-session-options { padding-inline: clamp(14px, 2vw, 22px); }
+.guest-session-options > div { padding-block: 12px; }
+.guest-session-options > div + div { border-top: 1px solid var(--line); }
+.guest-session-theme .field-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.guest-session-theme .field-label select { width: min(100%, 11rem); }
 .library-view, .history-view, .workspace-settings-view { display: grid; gap: 18px; }
 .view-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding-block: 12px 10px; }
 .view-heading .button, .library-toolbar .button, .history-item-actions .button { min-height: 40px; }

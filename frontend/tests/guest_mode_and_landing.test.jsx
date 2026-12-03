@@ -4,7 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { LandingPage } from '../src/components/LandingPage.tsx';
-import { SessionSettingsView } from '../src/components/SessionSettingsView.tsx';
+import { GuestSessionSettings } from '../src/components/SessionSettingsView.tsx';
 import { CollectionsView } from '../src/components/CollectionsView.tsx';
 import { AuthProvider } from '../src/context/AuthContext.tsx';
 import { WorkspaceProvider } from '../src/context/WorkspaceContext.tsx';
@@ -211,26 +211,34 @@ test('2. Guest API Client: initiate, status, terminate, collections, upload, and
 // Test 3: SessionSettingsView renders quotas and deletion controls in Guest Mode
 // ----------------------------------------------------------------------------
 test('3. SessionSettingsView: shows guest quotas, expiry and the cleanup action', () => {
-  const html = renderWithProviders(React.createElement(SessionSettingsView, {}));
+  const html = renderWithProviders(React.createElement(GuestSessionSettings, {
+    session: {
+      expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      time_remaining_seconds: 3600,
+      collections_count: 1,
+      documents_count: 1,
+      bytes_uploaded: 128 * 1024,
+      queries_count: 0,
+      quotas: { max_collections: 1, max_documents: 2, max_upload_bytes: 10 * 1024 * 1024, max_queries: 10 },
+    },
+    endSession: async () => {},
+    refreshStatus: async () => {},
+    onOpenAuthModal: () => {},
+  }));
 
-  // Guest Mode Ephemeral notice
   assert.match(html, /Guest session/);
-  assert.match(html, /Guest access is temporary/);
-  assert.match(html, /Time remaining before access ends/);
-
-  // Quotas meters
-  assert.match(html, /Collections/);
-  assert.match(html, />Documents</);
-  assert.match(html, /Upload Capacity/);
-  assert.match(html, /Queries/);
-
-  // Zero Permanent Storage Guarantee
-  assert.match(html, /Ephemeral Session Policy/);
-  assert.match(html, /All documents, metadata, indexes, and queries generated during this guest session are kept in an isolated temporary partition\./);
-
-  // Purge Action
+  assert.match(html, /Time remaining/);
+  assert.match(html, /1h 0m/);
+  assert.match(html, /<time dateTime=/);
+  assert.match(html, /<dt>Collections<\/dt><dd>1 of 1<\/dd>/);
+  assert.match(html, /<dt>Documents<\/dt><dd>1 of 2<\/dd>/);
+  assert.match(html, /<dt>Upload storage<\/dt><dd>128 KiB of 10 MiB<\/dd>/);
+  assert.match(html, /<dt>Research queries<\/dt><dd>0 of 10<\/dd>/);
+  assert.match(html, /Refresh status/);
+  assert.match(html, /Theme/);
+  assert.match(html, /Create account/);
   assert.match(html, /End guest session/);
-  assert.match(html, /Upload your documents again in your new workspace/);
+  assert.match(html, /removes access to its documents and research history/);
 });
 
 // ----------------------------------------------------------------------------

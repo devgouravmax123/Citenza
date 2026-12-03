@@ -416,7 +416,7 @@ function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActi
               onOpenAuthModal={handleOpenAuthModal}
               onSessionEnded={() => setActiveTab('dashboard')}
             />
-            <div className="settings-licenses"><SourceCodeLink /></div>
+            <div className="settings-licenses max-w-4xl mx-auto"><SourceCodeLink /></div>
           </>
         )}
         </Suspense>
