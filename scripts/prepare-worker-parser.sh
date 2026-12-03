@@ -20,11 +20,11 @@ parser_packages=(libseccomp2 tesseract-ocr tesseract-ocr-eng)
 shopt -s nullglob
 cached_packages=("$archive_dir"/*.deb)
 
-# These archives were fetched by APT from signed distro repositories on the
-# same runner image. APT can install them locally even if package indexes are absent.
+# APT fetched these packages and their dependencies from signed repositories
+# on the same runner image. Installing the complete set with dpkg skips APT's
+# pre-install and service-restart hooks on the disposable runner.
 if ((${#cached_packages[@]})) && (cd "$archive_dir" && sha256sum --check --status SHA256SUMS) &&
-    sudo apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- \
-        install -y --no-install-recommends "${cached_packages[@]}" && parser_available; then
+    sudo dpkg --install "${cached_packages[@]}" && parser_available; then
     exit 0
 fi
 
