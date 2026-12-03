@@ -691,8 +691,10 @@ export async function queryDocuments(
 
     if (!response.ok) {
       let detailMsg = `HTTP ${response.status}: ${response.statusText}`;
+      let code: string | undefined;
       try {
         const errorData = await response.json();
+        if (typeof errorData?.code === 'string') code = errorData.code;
         if (typeof errorData?.detail === 'string') {
           detailMsg = errorData.detail;
         } else if (Array.isArray(errorData?.detail)) {
@@ -702,6 +704,11 @@ export async function queryDocuments(
         }
       } catch {
         // Fall back to HTTP status string
+      }
+      // Older API deployments return only the error detail.
+      if (!code && response.status === 400 && (detailMsg.startsWith('Several documents are indexed.') ||
+        detailMsg.startsWith('Use the exact title of one indexed document,'))) {
+        code = 'document_scope_required';
       }
 
       const error: QueryError = {
@@ -719,6 +726,7 @@ export async function queryDocuments(
             : `Request Failed: ${detailMsg}`,
         status: response.status,
         detail: detailMsg,
+        code,
         isValidationError: response.status === 422,
       };
       throw error;

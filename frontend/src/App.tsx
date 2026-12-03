@@ -13,6 +13,7 @@ import { Header, type NavTab } from './components/Header';
 import { DisclosureBanner } from './components/DisclosureBanner';
 import { QueryForm } from './components/QueryForm';
 import { ResultsPanel } from './components/ResultsPanel';
+import { DocumentScopePrompt } from './components/DocumentScopePrompt';
 import { TechnicalInfoDrawer } from './components/TechnicalInfoDrawer';
 import { LandingPage } from './components/LandingPage';
 import { SourceCodeLink } from './components/SourceCodeLink';
@@ -367,7 +368,12 @@ function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActi
             {lastSubmittedRequest && <div className="asked-question"><span>Your question</span><p>{displayedQuestion}</p>
               {displayedQuestion !== lastSubmittedRequest.query && <small>Includes context from your previous question.</small>}
             </div>}
-            <ResultsPanel
+            {error?.code === 'document_scope_required' && lastSubmittedRequest?.collection_id && researchToken && (isGuest || activeWorkspaceId)
+              ? <DocumentScopePrompt collectionId={lastSubmittedRequest.collection_id} workspaceId={isGuest ? null : activeWorkspaceId}
+                  token={researchToken} onSelect={documentId => {
+                    void handleQuerySubmit({ ...lastSubmittedRequest, document_id: documentId }, displayedQuestion, false);
+                  }} />
+              : <ResultsPanel
               key={lastSubmittedRequest ? `answer-${JSON.stringify(lastSubmittedRequest)}` : `answer-${composerVersion}`}
               isLoading={isLoading}
               error={error}
@@ -376,7 +382,7 @@ function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActi
               onRetry={lastSubmittedRequest ? handleRetry : undefined}
               token={isAuthenticated ? token : guestToken}
               workspaceId={activeWorkspaceId}
-            />
+            />}
             {response && !isLoading && <button type="button" className="button button-outlined"
               onClick={() => { const input = document.getElementById('query-input'); if (input instanceof HTMLTextAreaElement) { input.focus(); input.select(); } }}>
               Ask a follow-up <Icon name="arrow" size={15} />

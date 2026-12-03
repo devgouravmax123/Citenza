@@ -123,6 +123,7 @@ export interface QueryError {
   message: string;
   status?: number;
   detail?: string;
+  code?: string;
   isValidationError?: boolean;
   isNetworkError?: boolean;
 }

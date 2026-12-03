@@ -1232,7 +1232,7 @@ class RetrievalService:
         effective_filters = self._prepare_filters_with_exclusions(cid, filters, db=db)
         generation = self.get_active_generation(collection_id=cid)
         plan = plan_query(query)
-        if plan.singular_summary or plan.summary_title:
+        if (plan.singular_summary or plan.summary_title) and not (effective_filters and effective_filters.document_id):
             matching_ids = {
                 chunk.document_id for chunk in generation.chunks
                 if (doc := generation.documents.get(chunk.document_id))

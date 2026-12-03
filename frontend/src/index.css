@@ -184,6 +184,9 @@ button.source-number:hover { border-color: var(--accent); }
 .state-panel { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .state-panel h2 { font-size: 15px; font-weight: 650; }
 .state-panel p { color: var(--muted); font-size: 14px; margin-top: 3px; }
+.document-scope { display: grid; gap: 10px; }
+.document-scope-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.document-scope-controls .source-selector { flex: 1 1 220px; max-width: min(100%, 28rem); }
 .error-state { border-color: var(--danger); }
 .spinner { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 850ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -6,6 +6,7 @@ import logging
 from threading import Lock
 from time import monotonic
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app.schemas.query import QueryRequest, QueryResponse
@@ -314,7 +315,7 @@ def query_documents(
     current_user: Optional[UserModel] = Depends(get_current_user_optional),
     guest_session: Optional[Dict[str, Any]] = Depends(get_current_guest_session_optional),
     db: Optional[Session] = Depends(get_db_session_optional),
-) -> QueryResponse:
+) -> QueryResponse | JSONResponse:
     # Phase 10.1.20: Enforce in-memory sliding-window rate limit on public query endpoint
     limiter = get_query_rate_limiter()
     limiter.check_rate_limit(http_request)
@@ -555,7 +556,7 @@ def query_documents(
             )
         )
     except OverviewScopeError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        return JSONResponse(status_code=400, content={"detail": str(exc), "code": "document_scope_required"})
     except SnapshotIntegrityError:
         raise
     except Exception as e:

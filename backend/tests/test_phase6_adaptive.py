@@ -82,6 +82,13 @@ def test_ambiguous_overview_and_title_use_only_the_pinned_active_collection(stra
     with pytest.raises(OverviewScopeError):
         RetrievalService.search_overview(service, 'Summarize "Fixture b"', 'tenant_a', 5,
                                          RetrievalFilter(excluded_document_ids=['b']))
+    for question in ('Summarize this report', 'Summarize "Mistyped title"'):
+        selected = RetrievalService.search_overview(service, question, 'tenant_a', 5,
+                                                    RetrievalFilter(document_id='b'))
+        assert {item.document_id for item in selected.results} == {'b'}
+    excluded = RetrievalService.search_overview(service, 'Summarize this report', 'tenant_a', 5,
+                                                RetrievalFilter(document_id='b', excluded_document_ids=['b']))
+    assert not excluded.results
 
 
 def test_v2_chunker_preserves_verbatim_pages_and_section_identity():
