@@ -1,73 +1,57 @@
-# Multi-stage reproducible production build for FastAPI Backend & Ingestion Worker
-# Python 3.12-slim base
-FROM python:3.12-slim AS builder
-
-WORKDIR /build
-
-# Install build tools for native C-extensions (psycopg, numpy)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy dependency definition and build wheels using CPU-only PyTorch index to avoid massive CUDA downloads
-COPY backend/requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu torch && \
-    pip wheel --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu --wheel-dir /build/wheels -r requirements.txt
-
-
-# Final runtime image
-FROM python:3.12-slim AS runtime
-
+# Shared runtime for the Compose API and CPU ingestion worker.
+FROM python:3.12.14-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS api-deps
 WORKDIR /app
 
-# Install minimal runtime dependencies (libpq, curl for health checks)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install wheels from builder
-COPY --from=builder /build/wheels /wheels
-COPY backend/requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir /wheels/* && \
-    rm -rf /wheels
-
-# Create unprivileged application user
-RUN groupadd -g 10001 citenza && \
-    useradd -u 10001 -g citenza -m -s /bin/bash citenza
-
-# Create durable data mount points with proper permissions
-RUN mkdir -p /app/data/processed /app/data/indexes /app/data/raw /home/citenza/.cache && \
-    chown -R citenza:citenza /app /home/citenza
-
-# Copy backend application code and alembic configuration
-COPY --chown=citenza:citenza alembic.ini /app/alembic.ini
-COPY --chown=citenza:citenza backend/alembic /app/backend/alembic
-COPY --chown=citenza:citenza backend/alembic /app/alembic
-COPY --chown=citenza:citenza backend/app /app/app
-
-# Set environment defaults
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    PYTHON_DOTENV_DISABLED=1 \
     PYTHONPATH=/app \
     PROCESSED_DIR=/app/data/processed \
     INDEXES_DIR=/app/data/indexes \
-    HF_HOME=/home/citenza/.cache/huggingface \
-    TRANSFORMERS_OFFLINE=1 \
-    HF_HUB_OFFLINE=1
+    UPLOADS_DIR=/app/data/uploads \
+    RAW_DIR=/app/data/raw \
+    BACKUPS_DIR=/app/data/backups
 
-# Switch to unprivileged user
+RUN groupadd -g 10001 citenza \
+    && useradd -u 10001 -g citenza -m citenza \
+    && mkdir -p /app/data/processed /app/data/indexes /app/data/uploads /app/data/raw /app/data/backups \
+    && chown -R citenza:citenza /app/data
+
+COPY backend/requirements-api.lock /tmp/requirements-api.lock
+RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/requirements-api.lock \
+    && rm /tmp/requirements-api.lock
+
+FROM api-deps AS api
+COPY backend/app /app/app
+COPY backend/alembic /app/backend/alembic
+COPY alembic.ini LICENSE NOTICE.md /app/
+
 USER citenza
-
-# Default port for FastAPI HTTP serving
 EXPOSE 8000
 
-# Health check using HTTP /ready probe
-HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
-    CMD curl -f http://127.0.0.1:8000/ready || exit 1
+HEALTHCHECK --interval=5s --timeout=5s --start-period=15s --retries=12 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4).close()"]
 
-# Default command launches FastAPI API via uvicorn (defaults to 1 worker to conserve RAM and avoid duplicate embedding model loads)
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--lifespan", "on"]
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+
+FROM api-deps AS worker
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libseccomp2 tesseract-ocr tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements-worker.lock /tmp/requirements-worker.lock
+RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --require-hashes -r /tmp/requirements-worker.lock \
+    && rm /tmp/requirements-worker.lock
+
+USER citenza
+ENV HF_HOME=/home/citenza/.cache/huggingface
+# Load the revision selected by the application so ingestion can run offline.
+COPY backend/app/retrieval/dense_embedder.py /tmp/dense_embedder.py
+RUN --mount=type=cache,id=citenza-bge-model,target=/tmp/huggingface,uid=10001,gid=10001,sharing=locked \
+    HF_HOME=/tmp/huggingface PYTHONPATH=/tmp python -c "from dense_embedder import DenseEmbedder; DenseEmbedder().embed_texts(['Model initialization'])" \
+    && mkdir -p "$HF_HOME" \
+    && cp -a /tmp/huggingface/hub "$HF_HOME/"
+ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+
+COPY --from=api /app /app
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

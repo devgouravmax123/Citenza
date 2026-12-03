@@ -174,8 +174,11 @@ def get_readiness(current_settings: "Settings" = Depends(get_settings)) -> dict:
     # 1. Search index readiness and manifest validity
     indexes_dir = Path(current_settings.indexes_dir)
     active_ptr_path = indexes_dir / "active_snapshot.json"
-    if not active_ptr_path.exists():
-        errors.append("Active search index snapshot pointer missing or not published")
+    index_active = active_ptr_path.exists()
+    if not index_active:
+        # A fresh Compose deployment starts empty and publishes indexes per collection.
+        if current_settings.deployment_profile != "compose":
+            errors.append("Active search index snapshot pointer missing or not published")
     else:
         try:
             with open(active_ptr_path, "r", encoding="utf-8") as f:
@@ -235,5 +238,5 @@ def get_readiness(current_settings: "Settings" = Depends(get_settings)) -> dict:
     return {
         "status": "ready",
         "storage_mode": "postgresql" if current_settings.is_database_enabled else "file_backed",
-        "index_active": True,
+        "index_active": index_active,
     }

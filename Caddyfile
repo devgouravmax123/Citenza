@@ -26,9 +26,9 @@
         -Server
     }
 
-    # Bounded client body size for standard queries (10MB maximum)
+    # Allow a 30 MiB upload plus multipart form overhead.
     request_body {
-        max_size 10MB
+        max_size 32MiB
     }
 
     # =========================================================================

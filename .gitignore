@@ -2,10 +2,12 @@
 .env
 .env.*
 !.env.example
+!.env.docker.example
 !.env.prod.example
 **/.env
 **/.env.*
 !**/.env.example
+!**/.env.docker.example
 !**/.env.prod.example
 
 # Python

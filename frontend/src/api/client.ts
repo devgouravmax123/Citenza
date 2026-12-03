@@ -589,8 +589,8 @@ export async function downloadCollectionDocumentBlob(
  * Permanently deletes a document from an authorized collection.
  */
 export async function fetchCleanupStatus(workspace: string, collection: string, document: string | undefined, token: string): Promise<string> {
-  const url = new URL(`${API_BASE_URL}/api/v1/workspaces/${workspace}/collections/${collection}/cleanup`);
-  if (document) url.searchParams.set('document_id', document);
+  const query = document ? `?${new URLSearchParams({ document_id: document })}` : '';
+  const url = `${API_BASE_URL}/api/v1/workspaces/${workspace}/collections/${collection}/cleanup${query}`;
   const response = await fetch(url, { headers: buildHeaders(token) });
   if (!response.ok) throw await parseErrorResponse(response, 'Cleanup status unavailable.');
   return (await response.json()).state;

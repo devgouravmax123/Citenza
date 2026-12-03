@@ -1,6 +1,6 @@
 # Multi-stage production build for React/Vite Frontend
-# Stage 1: Build static assets using Node 22
-FROM node:22-alpine AS builder
+# Stage 1: Build static assets using Node 24
+FROM node:24-alpine AS builder
 
 WORKDIR /build/frontend
 
@@ -16,7 +16,10 @@ COPY licenses/Apache-2.0.txt /build/licenses/
 # Accept API base URL during build (defaults to relative or port 8000)
 ARG VITE_API_BASE_URL=http://localhost:8000
 ARG CITENZA_SOURCE_REVISION
-ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+ARG VITE_FIREBASE_API_KEY
+ARG VITE_FIREBASE_AUTH_DOMAIN
+ARG VITE_FIREBASE_PROJECT_ID
+ARG VITE_FIREBASE_APP_ID
 
 # Build optimized production bundle
 RUN npm run build

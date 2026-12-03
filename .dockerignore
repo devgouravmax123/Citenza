@@ -4,6 +4,7 @@
 
 # Python virtual environments, caches, and bytecode
 .venv/
+**/.venv/
 venv/
 __pycache__/
 *.py[cod]
@@ -41,6 +42,8 @@ data/**
 # Logs and local artifacts
 *.log
 logs/
+temp/
+tmp_test_dir/
 .vscode/
 .idea/
 .agents/

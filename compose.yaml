@@ -1,0 +1,153 @@
+name: citenza
+
+x-backend: &backend
+  image: citenza-api:local
+  build:
+    context: .
+    dockerfile: Dockerfile.backend
+    target: api
+
+x-runtime: &runtime
+  APP_ENV: development
+  DEPLOYMENT_PROFILE: compose
+  STORAGE_PROVIDER: local
+  DOCUMENT_PROCESSING: ${DOCUMENT_PROCESSING:-structured_v1}
+
+x-api-env: &api-env
+  <<: *runtime
+  DATABASE_URL: postgresql+psycopg://sebi_api:${CITENZA_DB_API_PASSWORD:?Set CITENZA_DB_API_PASSWORD}@postgres:5432/citenza
+  AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?Set AUTH_SECRET_KEY}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: neondb_owner
+      POSTGRES_DB: citenza
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      CITENZA_DB_API_PASSWORD: ${CITENZA_DB_API_PASSWORD:?Set CITENZA_DB_API_PASSWORD}
+      CITENZA_DB_WORKER_PASSWORD: ${CITENZA_DB_WORKER_PASSWORD:?Set CITENZA_DB_WORKER_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/bootstrap_neon_roles.sql:/opt/citenza/bootstrap_roles.sql:ro
+      - ./scripts/docker-init-postgres.sh:/docker-entrypoint-initdb.d/01-citenza.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *backend
+    # Alembic verifies that local migration connections use a loopback address.
+    network_mode: service:postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *runtime
+      DIRECT_DATABASE_URL: postgresql+psycopg://neondb_owner:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@127.0.0.1:5432/citenza
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    healthcheck:
+      disable: true
+
+  api:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *api-env
+      FRONTEND_ORIGIN: http://localhost:${CITENZA_PORT:-8088},http://127.0.0.1:${CITENZA_PORT:-8088}
+      RETRIEVAL_MODE: lexical_only
+      RESEARCH_ENABLED: ${RESEARCH_ENABLED:-true}
+      SYNTHESIS_PROVIDER: ${SYNTHESIS_PROVIDER:-mock}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:-}
+      FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
+    volumes:
+      - app-data:/app/data
+
+  worker:
+    image: citenza-worker:local
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+      target: worker
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 1m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *runtime
+      WORKER_DATABASE_URL: postgresql+psycopg://sebi_worker:${CITENZA_DB_WORKER_PASSWORD:?Set CITENZA_DB_WORKER_PASSWORD}@postgres:5432/citenza
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    volumes:
+      - app-data:/app/data
+    healthcheck:
+      disable: true
+    command: ["python", "-m", "app.ingestion.worker"]
+
+  guest-sweeper:
+    <<: *backend
+    init: true
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *api-env
+      DEPLOYMENT_PROFILE: guest-sweeper
+    volumes:
+      - app-data:/app/data
+    healthcheck:
+      disable: true
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        while true; do
+          python -m app.services.guest_service --batch-limit 25
+          sleep 60
+        done
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_BASE_URL: /
+        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY:-}
+        VITE_FIREBASE_AUTH_DOMAIN: ${VITE_FIREBASE_AUTH_DOMAIN:-}
+        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:-}
+        VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID:-}
+        CITENZA_SOURCE_REVISION: ${CITENZA_SOURCE_REVISION:-}
+    restart: unless-stopped
+
+  reverse-proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CITENZA_PORT:-8088}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+  app-data:

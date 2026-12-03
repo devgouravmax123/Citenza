@@ -1,6 +1,7 @@
 # Keep the upstream license text in a consistent form.
 LICENSE text eol=lf
 licenses/Apache-2.0.txt text eol=lf
+scripts/docker-init-postgres.sh text eol=lf
 
 # Benchmark manifests pin the original JSON bytes, including line endings.
 data/indexes/cisa_playbooks/snapshots/snap_20261030_093345_cd6f0d/dense_index_meta.json -text
