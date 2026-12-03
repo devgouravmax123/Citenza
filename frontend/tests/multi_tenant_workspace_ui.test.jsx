@@ -146,9 +146,12 @@ test('4. Auth API: 401 Unauthorized raises error on invalid token', async () => 
 // ----------------------------------------------------------------------------
 test('5. Workspace API: listing and creation normalize the server membership role', async () => {
   const originalFetch = globalThis.fetch;
+  const { signal } = new AbortController();
   globalThis.fetch = createMockFetch((url, options) => {
     if (options.method === 'GET') {
       assert.match(url, /\/api\/v1\/workspaces$/);
+      assert.equal(options.cache, 'no-store');
+      assert.equal(options.signal, signal);
       return {
         status: 200,
         data: {
@@ -158,7 +161,7 @@ test('5. Workspace API: listing and creation normalize the server membership rol
               name: 'Compliance Workspace',
               slug: 'compliance-ws',
               is_system: false,
-              user_role: 'admin',
+              user_role: 'member',
               created_at: '2026-11-01T00:00:00Z',
               updated_at: '2026-11-01T00:00:00Z',
             },
@@ -186,10 +189,10 @@ test('5. Workspace API: listing and creation normalize the server membership rol
   });
 
   try {
-    const list = await fetchWorkspaces('test-token');
+    const list = await fetchWorkspaces('test-token', signal);
     assert.equal(list.length, 1);
     assert.equal(list[0].name, 'Compliance Workspace');
-    assert.equal(list[0].current_user_role, 'admin');
+    assert.equal(list[0].current_user_role, 'member');
 
     const created = await createWorkspace(
       { name: 'New Team WS', slug: 'new-team-ws', description: 'Testing' },

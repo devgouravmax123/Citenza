@@ -302,8 +302,12 @@ export function CollectionsView({
     let timer: number | undefined;
     let hasPending = true;
     let publicationChecks = 0;
+    let requestInFlight = false;
 
     async function loadProgress(initial: boolean) {
+      if (requestInFlight || signal.aborted) return;
+      requestInFlight = true;
+      window.clearTimeout(timer);
       if (initial) {
         setIsJobsLoading(true);
         setIsDocsLoading(true);
@@ -346,21 +350,30 @@ export function CollectionsView({
       } catch (error) {
         if (!signal.aborted) setJobsError(error instanceof Error ? error.message : 'Could not check indexing progress.');
       } finally {
+        requestInFlight = false;
         if (!signal.aborted) {
           setIsJobsLoading(false);
           setIsDocsLoading(false);
-          if (hasPending) {
-            const interval = document.visibilityState === 'hidden' ? 28_000 : 8_000;
+          const hidden = document.visibilityState === 'hidden';
+          if (hasPending || (!isGuest && !hidden)) {
+            const interval = hasPending ? (hidden ? 28_000 : 8_000) : 20_000;
             timer = window.setTimeout(() => void loadProgress(false), interval);
           }
         }
       }
     }
 
+    function refreshWhenVisible() {
+      if (document.visibilityState === 'visible') void loadProgress(false);
+      else if (!hasPending) window.clearTimeout(timer);
+    }
+
     void loadProgress(true);
+    if (!isGuest) document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
   }, [token, workspaceId, selectedColId, isGuest, guestToken, progressRefresh]);
 

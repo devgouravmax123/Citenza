@@ -10,7 +10,7 @@ interface WorkspaceSelectorProps {
 
 export function WorkspaceSelector({ onNavigate, onCreateWorkspace }: WorkspaceSelectorProps) {
   const { isAuthenticated } = useAuth();
-  const { workspaces, activeWorkspace, selectWorkspace, isWorkspacesLoading, workspacesError } = useWorkspace();
+  const { workspaces, activeWorkspace, selectWorkspace, isWorkspacesLoading, workspacesError, refreshWorkspaces } = useWorkspace();
   const [isOpen, setIsOpen] = useState(false);
   const menuId = useId();
   const selector = useRef<HTMLDivElement>(null);
@@ -43,7 +43,10 @@ export function WorkspaceSelector({ onNavigate, onCreateWorkspace }: WorkspaceSe
       }}>
       <button ref={trigger} type="button" className="button button-outlined workspace-trigger"
         aria-expanded={isOpen} aria-controls={isOpen ? menuId : undefined}
-        title="Select active workspace" onClick={() => setIsOpen(open => !open)}>
+        title="Select active workspace" onClick={() => {
+          if (!isOpen) void refreshWorkspaces();
+          setIsOpen(!isOpen);
+        }}>
         <Icon name="folder" size={16} />
         <span className="workspace-trigger-name">{activeWorkspace?.name || 'Workspaces'}</span>
         {activeWorkspace?.current_user_role && <span className="workspace-role workspace-role-label">{activeWorkspace.current_user_role}</span>}
@@ -53,19 +56,20 @@ export function WorkspaceSelector({ onNavigate, onCreateWorkspace }: WorkspaceSe
       {isOpen && <div id={menuId} className="workspace-popover">
         <p className="workspace-popover-label">Switch workspace</p>
         {workspacesError && <p className="form-note workspace-popover-label" role="alert">{workspacesError}</p>}
-        {isWorkspacesLoading ? <p className="form-note workspace-popover-label" role="status">Loading workspaces…</p>
-          : workspaces.length ? <ul className="workspace-choices" aria-label="Your workspaces">
+        {workspaces.length ? <ul className="workspace-choices" aria-label="Your workspaces" aria-busy={isWorkspacesLoading}>
             {workspaces.map(workspace => {
               const selected = workspace.id === activeWorkspace?.id;
               return <li key={workspace.id}>
                 <button type="button" className="workspace-menu-item" aria-current={selected || undefined}
                   onClick={() => { closeMenu(); selectWorkspace(workspace.id); }}>
                   <span>{workspace.name}</span>
+                  <span className="workspace-choice-role">{workspace.current_user_role}</span>
                   {selected && <Icon name="check" size={16} />}
                 </button>
               </li>;
             })}
-          </ul> : <p className="form-note workspace-popover-label">No workspaces yet.</p>}
+          </ul> : isWorkspacesLoading ? <p className="form-note workspace-popover-label" role="status">Loading workspaces…</p>
+            : !workspacesError && <p className="form-note workspace-popover-label">No workspaces yet.</p>}
         <nav className="workspace-shortcuts" aria-label="Workspace shortcuts">
           {activeWorkspace && onNavigate && <button type="button" className="workspace-menu-item"
             onClick={() => { closeMenu(); onNavigate('collections'); }}>

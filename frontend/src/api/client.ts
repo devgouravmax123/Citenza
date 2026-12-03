@@ -200,10 +200,12 @@ function workspaceFromResponse(payload: WorkspacePayload): Workspace {
   return payload.user_role === undefined ? payload : { ...payload, current_user_role: payload.user_role };
 }
 
-export async function fetchWorkspaces(token: string): Promise<Workspace[]> {
+export async function fetchWorkspaces(token: string, signal?: AbortSignal): Promise<Workspace[]> {
   const response = await fetch(`${API_BASE_URL}/api/v1/workspaces`, {
     method: 'GET',
     headers: buildHeaders(token),
+    cache: 'no-store',
+    signal,
   });
 
   if (!response.ok) {
@@ -323,6 +325,7 @@ export async function fetchWorkspaceCollections(
   const response = await fetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections`, {
     method: 'GET',
     headers: buildHeaders(token),
+    cache: 'no-store',
   });
 
   if (!response.ok) {
@@ -443,6 +446,7 @@ export async function fetchCollectionIngestionJobs(
     {
       method: 'GET',
       headers: buildHeaders(token),
+      cache: 'no-store',
       signal,
     }
   );
@@ -504,6 +508,7 @@ export async function fetchCollectionDocuments(
     {
       method: 'GET',
       headers: buildHeaders(token),
+      cache: 'no-store',
       signal,
     }
   );

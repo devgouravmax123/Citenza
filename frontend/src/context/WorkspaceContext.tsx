@@ -31,7 +31,7 @@ interface WorkspaceContextValue {
   collectionsError: string | null;
   createNewCollection: (input: Omit<WorkspaceCollectionCreateInput, 'id'>) => Promise<WorkspaceCollection>;
   deleteExistingCollection: (collectionId: string) => Promise<void>;
-  refreshCollections: () => Promise<void>;
+  refreshCollections: (showLoading?: boolean) => Promise<void>;
 }
 
 const defaultWorkspaceValue: WorkspaceContextValue = {
@@ -71,28 +71,30 @@ const defaultWorkspaceValue: WorkspaceContextValue = {
 const WorkspaceContext = createContext<WorkspaceContextValue>(defaultWorkspaceValue);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const { token, isAuthenticated } = useAuth();
+  const { user } = useAuth();
+  return <WorkspaceSession key={user?.id}>{children}</WorkspaceSession>;
+}
+
+function WorkspaceSession({ children }: { children: ReactNode }) {
+  const { token, isAuthenticated, isLoading: isAuthLoading } = useAuth();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(ACTIVE_WS_STORAGE_KEY) || localStorage.getItem(LEGACY_ACTIVE_WS_STORAGE_KEY);
-    } catch {
-      return null;
-    }
-  });
-  const [isWorkspacesLoading, setIsWorkspacesLoading] = useState<boolean>(false);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [isWorkspacesLoading, setIsWorkspacesLoading] = useState(isAuthenticated);
   const [workspacesError, setWorkspacesError] = useState<string | null>(null);
 
   const [workspaceCollections, setWorkspaceCollections] = useState<WorkspaceCollection[]>([]);
-  const [isCollectionsLoading, setIsCollectionsLoading] = useState<boolean>(false);
+  const [isCollectionsLoading, setIsCollectionsLoading] = useState(isAuthenticated);
   const [collectionsError, setCollectionsError] = useState<string | null>(null);
 
   // Request & active workspace tracking refs to prevent race conditions from out-of-order responses
   const collectionRequestIdRef = useRef<number>(0);
   const activeWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
+  const workspaceRequest = useRef<AbortController | null>(null);
 
   // Fetch workspaces when authenticated
   const refreshWorkspaces = useCallback(async () => {
+    if (isAuthLoading) return;
+    workspaceRequest.current?.abort();
     if (!token || !isAuthenticated) {
       collectionRequestIdRef.current++;
       activeWorkspaceIdRef.current = null;
@@ -101,6 +103,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setWorkspaceCollections([]);
       setCollectionsError(null);
       setIsCollectionsLoading(false);
+      setIsWorkspacesLoading(false);
       try {
         localStorage.removeItem(ACTIVE_WS_STORAGE_KEY);
         localStorage.removeItem(LEGACY_ACTIVE_WS_STORAGE_KEY);
@@ -110,23 +113,31 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const controller = new AbortController();
+    workspaceRequest.current = controller;
     setIsWorkspacesLoading(true);
     setWorkspacesError(null);
 
     try {
-      const list = await fetchWorkspaces(token);
+      const list = await fetchWorkspaces(token, controller.signal);
+      if (controller.signal.aborted) return;
       setWorkspaces(list);
 
       // Validate or assign active workspace
       if (list.length > 0) {
-        const storedId = localStorage.getItem(ACTIVE_WS_STORAGE_KEY) || localStorage.getItem(LEGACY_ACTIVE_WS_STORAGE_KEY);
-        const exists = list.some((w) => w.id === storedId);
-        const nextId = exists && storedId ? storedId : list[0].id;
+        let preferredId = activeWorkspaceIdRef.current;
+        if (!preferredId) {
+          try {
+            preferredId = localStorage.getItem(ACTIVE_WS_STORAGE_KEY) || localStorage.getItem(LEGACY_ACTIVE_WS_STORAGE_KEY);
+          } catch { /* Storage unavailable */ }
+        }
+        const nextId = list.find(workspace => workspace.id === preferredId)?.id ?? list[0].id;
         if (nextId !== activeWorkspaceIdRef.current) {
           collectionRequestIdRef.current++;
           activeWorkspaceIdRef.current = nextId;
           setWorkspaceCollections([]);
           setCollectionsError(null);
+          setIsCollectionsLoading(true);
         }
         setActiveWorkspaceId(nextId);
         try {
@@ -140,6 +151,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setActiveWorkspaceId(null);
         setWorkspaceCollections([]);
         setCollectionsError(null);
+        setIsCollectionsLoading(false);
         try {
           localStorage.removeItem(ACTIVE_WS_STORAGE_KEY);
           localStorage.removeItem(LEGACY_ACTIVE_WS_STORAGE_KEY);
@@ -148,22 +160,28 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to fetch workspaces.';
-      setWorkspacesError(msg);
+      if (!controller.signal.aborted) {
+        setWorkspacesError(err instanceof Error ? err.message : 'Failed to fetch workspaces.');
+        if (!activeWorkspaceIdRef.current) setIsCollectionsLoading(false);
+      }
     } finally {
-      setIsWorkspacesLoading(false);
+      if (workspaceRequest.current === controller) {
+        workspaceRequest.current = null;
+        if (!controller.signal.aborted) setIsWorkspacesLoading(false);
+      }
     }
-  }, [token, isAuthenticated]);
+  }, [token, isAuthenticated, isAuthLoading]);
 
   useEffect(() => {
-    refreshWorkspaces();
+    void refreshWorkspaces();
+    return () => workspaceRequest.current?.abort();
   }, [refreshWorkspaces]);
 
   // Fetch private collections for the active workspace
-  const refreshCollections = useCallback(async () => {
-    const reqId = ++collectionRequestIdRef.current;
+  const refreshCollections = useCallback(async (showLoading = true) => {
     const targetWsId = activeWorkspaceId;
-    activeWorkspaceIdRef.current = targetWsId;
+    if (targetWsId !== activeWorkspaceIdRef.current) return;
+    const reqId = ++collectionRequestIdRef.current;
 
     if (!token || !targetWsId) {
       setWorkspaceCollections([]);
@@ -172,7 +190,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    setIsCollectionsLoading(true);
+    if (showLoading) setIsCollectionsLoading(true);
     setCollectionsError(null);
 
     try {
@@ -204,8 +222,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [token, activeWorkspaceId]);
 
   useEffect(() => {
-    refreshCollections();
-  }, [refreshCollections]);
+    if (activeWorkspaceId) void refreshCollections();
+    return () => { collectionRequestIdRef.current++; };
+  }, [activeWorkspaceId, refreshCollections]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    function refreshOnFocus() {
+      if (document.visibilityState !== 'visible') return;
+      void refreshWorkspaces();
+      if (activeWorkspaceId) void refreshCollections(false);
+    }
+    window.addEventListener('focus', refreshOnFocus);
+    return () => window.removeEventListener('focus', refreshOnFocus);
+  }, [activeWorkspaceId, isAuthenticated, refreshWorkspaces, refreshCollections]);
 
   const selectWorkspace = (id: string) => {
     if (id !== activeWorkspaceIdRef.current) {

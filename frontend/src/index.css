@@ -363,7 +363,8 @@ button.source-number:hover { border-color: var(--accent); }
 .workspace-menu-item svg { flex: none; color: var(--muted); }
 .workspace-menu-item:hover { background: var(--subtle); }
 .workspace-menu-item[aria-current] { background: var(--selected); color: var(--accent-strong); font-weight: 600; }
-.workspace-menu-item[aria-current] svg { margin-inline-start: auto; color: inherit; }
+.workspace-menu-item[aria-current] svg { color: inherit; }
+.workspace-choice-role { flex: none; margin-inline-start: auto; color: var(--muted); font-size: 12px; text-transform: capitalize; }
 .workspace-shortcuts { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .workspace-create-action, .workspace-create-action svg { color: var(--accent); }
 .workspace-settings-picker, .workspace-panel-heading, .workspace-member, .workspace-member-actions, .workspace-member-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
