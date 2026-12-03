@@ -23,7 +23,8 @@ cached_packages=("$archive_dir"/*.deb)
 # These archives were fetched by APT from signed distro repositories on the
 # same runner image. APT can install them locally even if package indexes are absent.
 if ((${#cached_packages[@]})) && (cd "$archive_dir" && sha256sum --check --status SHA256SUMS) &&
-    sudo apt-get install -y --no-download --no-install-recommends "${cached_packages[@]}" && parser_available; then
+    sudo apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- \
+        install -y --no-install-recommends "${cached_packages[@]}" && parser_available; then
     exit 0
 fi
 
