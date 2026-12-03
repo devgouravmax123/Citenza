@@ -316,6 +316,17 @@ def _get_index_publisher(collection_id: str) -> IndexPublisher:
     )
 
 
+def _published_document_ids(db: Session, collection_id: str) -> set[str]:
+    # These read endpoints have loaded their response rows. Release the
+    # connection before refreshing the index from remote storage.
+    db.close()
+    try:
+        manifest = _get_index_publisher(collection_id).get_active_manifest()
+        return set(manifest.document_ids) if manifest else set()
+    except Exception:
+        return set()
+
+
 def _get_retrieval_service_instance():
     try:
         from app.api.v1.query import get_retrieval_service
@@ -609,12 +620,7 @@ def list_collection_ingestion_jobs(
         .all()
     )
 
-    try:
-        pub = _get_index_publisher(col.id)
-        manifest = pub.get_active_manifest()
-        published_ids = set(manifest.document_ids) if manifest else set()
-    except Exception:
-        published_ids = set()
+    published_ids = _published_document_ids(db, col.id)
 
     if has_due_ingestion(jobs):
         notify_ingestion(allow_follow_up=False)
@@ -664,13 +670,7 @@ def get_collection_ingestion_job(
             detail="Ingestion job not found.",
         )
 
-    try:
-        pub = _get_index_publisher(col.id)
-        manifest = pub.get_active_manifest()
-        published_ids = set(manifest.document_ids) if manifest else set()
-    except Exception:
-        published_ids = set()
-
+    published_ids = _published_document_ids(db, col.id)
     return _to_job_status_response(job, published_ids)
 
 
@@ -710,12 +710,7 @@ def list_collection_documents(
         .all()
     )
 
-    try:
-        pub = _get_index_publisher(col.id)
-        manifest = pub.get_active_manifest()
-        published_ids = set(manifest.document_ids) if manifest else set()
-    except Exception:
-        published_ids = set()
+    published_ids = _published_document_ids(db, col.id)
 
     doc_summaries = [
         CollectionDocumentSummaryResponse(

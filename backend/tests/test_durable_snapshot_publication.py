@@ -1261,8 +1261,15 @@ def test_22_api_list_documents_snapshot_readiness_integration(monkeypatch, tmp_p
             return [doc_published, doc_pending]
 
     class MockSession:
+        closed = False
+
         def query(self, model):
             return MockQuery(model)
+
+        def close(self):
+            self.closed = True
+
+    session = MockSession()
 
     # Mock IndexPublisher.get_active_manifest to report doc_pub as published
     class MockManifest:
@@ -1272,6 +1279,7 @@ def test_22_api_list_documents_snapshot_readiness_integration(monkeypatch, tmp_p
         storage_adapter = adapter
 
         def get_active_manifest(self):
+            assert session.closed
             return MockManifest()
 
     monkeypatch.setattr("app.api.v1.collections._get_index_publisher", lambda c_id: MockPublisher())
@@ -1280,7 +1288,7 @@ def test_22_api_list_documents_snapshot_readiness_integration(monkeypatch, tmp_p
         workspace_id=ws_id,
         collection_id=col_id,
         auth_ctx=auth_ctx,
-        db=MockSession(),
+        db=session,
     )
 
     assert res.total == 2
