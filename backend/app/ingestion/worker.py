@@ -75,6 +75,7 @@ def run_worker_daemon(
     exit_when_idle: bool = False,
     timeout_seconds: Optional[float] = None,
     worker_id: Optional[str] = None,
+    warm_model: bool = False,
 ) -> int:
     """
     Supervised worker loop execution.
@@ -126,6 +127,8 @@ def run_worker_daemon(
         if settings.deployment_profile == "scheduled-worker":
             with factory.session_factory() as session:
                 verify_worker_role(session)
+        if warm_model and not terminating:
+            worker.orchestrator.embedder.embed_texts(["Citenza worker readiness check"])
         # Perform startup cleanup of abandoned orphaned staging files older than 1 hour
         cleaned_orphans = worker.cleanup_orphan_staging_files(max_age_seconds=3600.0)
         if cleaned_orphans > 0:
@@ -197,6 +200,7 @@ def main() -> int:
     parser.add_argument("--exit-when-idle", action="store_true", default=False, help="Exit cleanly when queue is empty instead of polling indefinitely.")
     parser.add_argument("--timeout-seconds", type=float, default=None, help="Stop after maximum wall-clock seconds.")
     parser.add_argument("--worker-id", type=str, default=None, help="Explicit worker ID identifier.")
+    parser.add_argument("--warm-model", action="store_true", help="Load the embedding model before polling the queue.")
     args = parser.parse_args()
     if args.check_work:
         return check_work()
@@ -209,6 +213,7 @@ def main() -> int:
         exit_when_idle=args.exit_when_idle,
         timeout_seconds=args.timeout_seconds,
         worker_id=args.worker_id,
+        warm_model=args.warm_model,
     )
 
 

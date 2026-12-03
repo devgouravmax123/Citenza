@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useRef, useState, useEffect, type ReactNode } from 'react';
 import type { User, LoginCredentials, SignupCredentials } from '../types/auth';
 import type { GuestSessionStatusResponse, GuestSessionTerminationResponse } from '../types/guest';
 import {
@@ -104,13 +104,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
 
-  const [guestToken, setGuestToken] = useState<string | null>(() => {
+  const [guestToken, setGuestTokenState] = useState<string | null>(() => {
     try {
       return localStorage.getItem(GUEST_TOKEN_STORAGE_KEY) || localStorage.getItem(LEGACY_GUEST_TOKEN_STORAGE_KEY);
     } catch {
       return null;
     }
   });
+  const guestCredential = useRef(guestToken);
+  const setGuestToken = useCallback((value: string | null) => {
+    guestCredential.current = value;
+    setGuestTokenState(value);
+  }, []);
   const [guestSession, setGuestSession] = useState<GuestSessionStatusResponse | null>(null);
   const [guestNotice, setGuestNotice] = useState<string | null>(null);
   const [accountDeletionNotice, setAccountDeletionNotice] = useState<string | null>(null);
@@ -120,6 +125,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isVerificationPending, setIsVerificationPending] = useState<boolean>(false);
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
   const [pendingLegacyLinkToken, setPendingLegacyLinkToken] = useState<string | null>(null);
+
+  const refreshGuestStatus = useCallback(async () => {
+    const credential = guestCredential.current;
+    if (!credential) return;
+    try {
+      const status = await fetchGuestSessionStatus(credential);
+      if (guestCredential.current !== credential) return;
+      if (status.is_active && status.time_remaining_seconds > 0) {
+        setGuestSession(status);
+        setGuestNotice(null);
+        return;
+      }
+    } catch (error) {
+      if (guestCredential.current !== credential) return;
+      if ((error as { status?: number })?.status !== 401) {
+        setGuestNotice('Could not check your guest session. Citenza will reconnect automatically.');
+        return;
+      }
+    }
+    setGuestNotice('Your guest session ended or expired.');
+    setGuestToken(null);
+    setGuestSession(null);
+    try {
+      localStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_GUEST_TOKEN_STORAGE_KEY);
+    } catch {}
+  }, [setGuestToken]);
 
   // Restore registered user session or guest session on startup
   useEffect(() => {
@@ -132,25 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (!fbUser) {
           // If no Firebase user, check if we have a valid guest token
-          if (guestToken) {
-            try {
-              const status = await fetchGuestSessionStatus(guestToken);
-              if (!ignore && status.is_active && status.time_remaining_seconds > 0) {
-                setGuestSession(status);
-              } else {
-                setGuestToken(null);
-                setGuestSession(null);
-                try {
-                  localStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
-                } catch {}
-              }
-            } catch {
-              if (!ignore) {
-                setGuestToken(null);
-                setGuestSession(null);
-              }
-            }
-          }
+          await refreshGuestStatus();
           if (!ignore) {
             setUser(null);
             setToken(null);
@@ -220,30 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      if (guestToken) {
-        try {
-          const status = await fetchGuestSessionStatus(guestToken);
-          if (!ignore) {
-            if (status.is_active && status.time_remaining_seconds > 0) {
-              setGuestSession(status);
-            } else {
-              setGuestToken(null);
-              setGuestSession(null);
-              try {
-                localStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
-              } catch {}
-            }
-          }
-        } catch {
-          if (!ignore) {
-            setGuestToken(null);
-            setGuestSession(null);
-            try {
-              localStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
-            } catch {}
-          }
-        }
-      }
+      if (!ignore) await refreshGuestStatus();
 
       if (!ignore) {
         setIsLoading(false);
@@ -255,40 +246,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       ignore = true;
     };
-  }, [token, guestToken]);
+  }, [token, guestToken, refreshGuestStatus]);
 
-  // Periodic guest session TTL countdown check (every 30 seconds)
+  const guestSessionRestored = guestSession !== null;
+  // Recover a remembered guest session after a failed status request.
   useEffect(() => {
-    if (!guestToken || !guestSession) return;
-    let ignore = false;
-
-    const interval = setInterval(async () => {
-      try {
-        const updated = await fetchGuestSessionStatus(guestToken);
-        if (ignore) return;
-        if (!updated.is_active || updated.time_remaining_seconds <= 0) {
-          setGuestNotice('Your guest session ended or expired.');
-          setGuestToken(null);
-          setGuestSession(null);
-          try {
-            localStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
-          } catch {}
-        } else {
-          setGuestSession(updated);
-        }
-      } catch {
-        if (ignore) return;
-        setGuestNotice('The guest session could no longer be verified.');
-        setGuestToken(null);
-        setGuestSession(null);
-        try {
-          localStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
-        } catch {}
-      }
-    }, 30000);
-
-    return () => { ignore = true; clearInterval(interval); };
-  }, [guestToken, guestSession]);
+    if (!guestToken || user) return;
+    const recover = () => { void refreshGuestStatus(); };
+    const interval = setInterval(recover, guestSessionRestored ? 30000 : 5000);
+    window.addEventListener('online', recover);
+    return () => { clearInterval(interval); window.removeEventListener('online', recover); };
+  }, [guestToken, guestSessionRestored, refreshGuestStatus, user]);
 
   const login = async (credentials: LoginCredentials) => {
     setAccountDeletionNotice(null);
@@ -459,8 +427,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const refreshed = await authGetMe(token);
       setUser(refreshed);
-    } catch {
-      await logout();
+    } catch (error) {
+      if ((error as { status?: number })?.status === 401) await logout();
     }
   };
 
@@ -502,30 +470,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.removeItem(LEGACY_GUEST_TOKEN_STORAGE_KEY);
       } catch {}
       return null;
-    }
-  };
-
-  const refreshGuestStatus = async () => {
-    if (!guestToken) return;
-    try {
-      const status = await fetchGuestSessionStatus(guestToken);
-      if (status.is_active && status.time_remaining_seconds > 0) {
-        setGuestSession(status);
-      } else {
-        setGuestNotice('Your guest session ended or expired.');
-        setGuestToken(null);
-        setGuestSession(null);
-        try {
-          localStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
-        } catch {}
-      }
-    } catch {
-      setGuestNotice('The guest session could no longer be verified.');
-      setGuestToken(null);
-      setGuestSession(null);
-      try {
-        localStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
-      } catch {}
     }
   };
 

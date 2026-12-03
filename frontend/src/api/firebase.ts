@@ -196,6 +196,38 @@ export async function firebaseGetIdToken(forceRefresh: boolean = false): Promise
   }
 }
 
+/** Refresh only tokens belonging to the Firebase account that started the request. */
+export async function currentFirebaseRequestToken(token: string, forceRefresh = false): Promise<string> {
+  if (!isFirebaseClientConfigured()) return token;
+  const payload = token.split('.')[1];
+  if (!payload) return token;
+
+  let claims: { iss?: string; sub?: string };
+  try {
+    claims = JSON.parse(atob(payload.replaceAll('-', '+').replaceAll('_', '/')));
+  } catch {
+    return token;
+  }
+  if (claims?.iss !== `https://securetoken.google.com/${projectId}`) return token;
+
+  const auth = getFirebaseAuth();
+  const user = auth?.currentUser;
+  const signInRequired = () => Object.assign(new Error('Sign in again to continue.'), { status: 401 });
+  if (!user || claims.sub !== user.uid) throw signInRequired();
+  let refreshed: string;
+  try {
+    refreshed = await user.getIdToken(forceRefresh);
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'auth/user-token-expired' || code === 'auth/invalid-user-token' || code === 'auth/user-disabled') {
+      throw signInRequired();
+    }
+    throw error;
+  }
+  if (auth?.currentUser !== user) throw signInRequired();
+  return refreshed;
+}
+
 /**
  * Subscribes to Firebase Auth state changes.
  */

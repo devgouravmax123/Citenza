@@ -10,6 +10,7 @@
  */
 
 import type { QueryRequest, QueryResponse, QueryError, CollectionSummary } from '../types/query';
+import { currentFirebaseRequestToken } from './firebase';
 import type { User, AuthResponse, LoginCredentials, SignupCredentials } from '../types/auth';
 import type {
   Workspace,
@@ -42,7 +43,7 @@ export const API_BASE_URL: string = rawBaseUrl
 const DEFAULT_TIMEOUT_MS = 35000;
 
 export async function fetchDocumentFormats(signal: AbortSignal): Promise<string[]> {
-  const res = await fetch(API_BASE_URL + '/api/v1/document-formats', { signal });
+  const res = await apiFetch(API_BASE_URL + '/api/v1/document-formats', { signal });
   if (!res.ok) return ['pdf'];
   const data = await res.json();
   const allowed = new Set(['pdf', 'txt', 'md', 'csv', 'docx', 'pptx', 'xlsx']);
@@ -50,7 +51,7 @@ export async function fetchDocumentFormats(signal: AbortSignal): Promise<string[
 }
 
 export async function downloadGuestSource(documentId: string, token: string, signal: AbortSignal): Promise<Blob> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/documents/${encodeURIComponent(documentId)}/download`,
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/guest/documents/${encodeURIComponent(documentId)}/download`,
     { headers: buildHeaders(token), signal });
   if (!response.ok) throw new Error('The original document is unavailable.');
   return response.blob();
@@ -59,7 +60,7 @@ export async function downloadGuestSource(documentId: string, token: string, sig
 /**
  * Builds request headers, attaching Authorization Bearer header only when a valid token is provided.
  */
-function buildHeaders(token?: string | null, additionalHeaders: Record<string, string> = {}): HeadersInit {
+function buildHeaders(token?: string | null, additionalHeaders: Record<string, string> = {}): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     ...additionalHeaders,
@@ -68,6 +69,20 @@ function buildHeaders(token?: string | null, additionalHeaders: Record<string, s
     headers['Authorization'] = `Bearer ${token.trim()}`;
   }
   return headers;
+}
+
+export async function apiFetch(url: string, init: RequestInit & { headers?: Record<string, string> }): Promise<Response> {
+  const headers = init.headers;
+  const token = headers?.Authorization?.slice('Bearer '.length);
+  if (!token) return fetch(url, init);
+  init.signal?.throwIfAborted();
+  const current = await currentFirebaseRequestToken(token);
+  const send = (value: string) => fetch(url, { ...init, headers: { ...headers, Authorization: `Bearer ${value}` } });
+  const response = await send(current);
+  const method = init.method ?? 'GET';
+  if (method !== 'GET' || response.status !== 401 || init.signal?.aborted) return response;
+  const refreshed = await currentFirebaseRequestToken(current, true);
+  return refreshed === current ? response : send(refreshed);
 }
 
 /**
@@ -101,7 +116,7 @@ export async function probeHealth(timeoutMs: number = 5000, signal?: AbortSignal
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const res = await fetch(`${API_BASE_URL}/health`, {
+    const res = await apiFetch(`${API_BASE_URL}/health`, {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
@@ -125,7 +140,7 @@ export async function probeHealth(timeoutMs: number = 5000, signal?: AbortSignal
 // ============================================================================
 
 export async function authSignup(credentials: SignupCredentials): Promise<User> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/auth/signup`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/signup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(credentials),
@@ -139,7 +154,7 @@ export async function authSignup(credentials: SignupCredentials): Promise<User> 
 }
 
 export async function authLogin(credentials: LoginCredentials): Promise<AuthResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(credentials),
@@ -154,7 +169,7 @@ export async function authLogin(credentials: LoginCredentials): Promise<AuthResp
 
 export async function authLogout(token: string): Promise<void> {
   try {
-    await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
+    await apiFetch(`${API_BASE_URL}/api/v1/auth/logout`, {
       method: 'POST',
       headers: buildHeaders(token),
     });
@@ -167,7 +182,7 @@ export async function authDeleteAccount(token: string, password?: string): Promi
   cleanup_pending: boolean;
   identity_pending: boolean;
 }> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/me`, {
     method: 'DELETE',
     headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify({ password }),
@@ -180,7 +195,7 @@ export async function authDeleteAccount(token: string, password?: string): Promi
 }
 
 export async function authGetMe(token: string): Promise<User> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/me`, {
     method: 'GET',
     headers: buildHeaders(token),
   });
@@ -193,7 +208,7 @@ export async function authGetMe(token: string): Promise<User> {
 }
 
 export async function authLinkLegacy(password: string, token: string): Promise<User> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/auth/link-legacy`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/auth/link-legacy`, {
     method: 'POST',
     headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify({ password }),
@@ -217,7 +232,7 @@ function workspaceFromResponse(payload: WorkspacePayload): Workspace {
 }
 
 export async function fetchWorkspaces(token: string, signal?: AbortSignal): Promise<Workspace[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/workspaces`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/workspaces`, {
     method: 'GET',
     headers: buildHeaders(token),
     cache: 'no-store',
@@ -233,7 +248,7 @@ export async function fetchWorkspaces(token: string, signal?: AbortSignal): Prom
 }
 
 export async function createWorkspace(input: WorkspaceCreateInput, token: string): Promise<Workspace> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/workspaces`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/workspaces`, {
     method: 'POST',
     headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(input),
@@ -247,7 +262,7 @@ export async function createWorkspace(input: WorkspaceCreateInput, token: string
 }
 
 export async function fetchWorkspaceMembers(workspaceId: string, token: string, signal?: AbortSignal): Promise<WorkspaceMember[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/members`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/members`, {
     method: 'GET',
     headers: buildHeaders(token),
     signal,
@@ -269,7 +284,7 @@ export async function addWorkspaceMember(
   input: MemberAddInput,
   token: string
 ): Promise<WorkspaceMember> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/members`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/members`, {
     method: 'POST',
     headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(input),
@@ -287,7 +302,7 @@ export async function removeWorkspaceMember(
   userId: string,
   token: string
 ): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/members/${userId}`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/members/${userId}`, {
     method: 'DELETE',
     headers: buildHeaders(token),
   });
@@ -309,7 +324,7 @@ export async function fetchCollections(timeoutMs: number = 5000, signal?: AbortS
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const res = await fetch(`${API_BASE_URL}/api/v1/collections`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/v1/collections`, {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
@@ -338,7 +353,7 @@ export async function fetchWorkspaceCollections(
   workspaceId: string,
   token: string
 ): Promise<WorkspaceCollection[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections`, {
     method: 'GET',
     headers: buildHeaders(token),
     cache: 'no-store',
@@ -363,7 +378,7 @@ export async function createWorkspaceCollection(
   input: WorkspaceCollectionCreateInput,
   token: string
 ): Promise<WorkspaceCollection> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections`, {
     method: 'POST',
     headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(input),
@@ -388,8 +403,10 @@ export interface UploadTransfer {
   progress: (loaded: number, total: number) => void;
 }
 
-function postDocument(url: string, body: FormData, token: string, transfer?: UploadTransfer): Promise<Response> {
-  if (!transfer) return fetch(url, { method: 'POST', headers: buildHeaders(token), body });
+async function postDocument(url: string, body: FormData, token: string, transfer?: UploadTransfer): Promise<Response> {
+  if (!transfer) return apiFetch(url, { method: 'POST', headers: buildHeaders(token), body });
+  transfer.signal.throwIfAborted();
+  const currentToken = await currentFirebaseRequestToken(token.trim());
 
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
@@ -400,7 +417,7 @@ function postDocument(url: string, body: FormData, token: string, transfer?: Upl
       return;
     }
     request.open('POST', url);
-    request.setRequestHeader('Authorization', 'Bearer ' + token.trim());
+    request.setRequestHeader('Authorization', 'Bearer ' + currentToken);
     request.setRequestHeader('Accept', 'application/json');
     request.timeout = 90_000;
     request.upload.onprogress = event => {
@@ -457,7 +474,7 @@ export async function fetchCollectionIngestionJobs(
   token: string,
   signal?: AbortSignal,
 ): Promise<CollectionIngestionJob[]> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}/ingestion-jobs`,
     {
       method: 'GET',
@@ -487,7 +504,7 @@ export async function fetchCollectionIngestionJob(
   jobId: string,
   token: string
 ): Promise<CollectionIngestionJob> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}/ingestion-jobs/${jobId}`,
     {
       method: 'GET',
@@ -505,7 +522,7 @@ export async function fetchCollectionIngestionJob(
 export async function retryCollectionIngestion(workspaceId: string, collectionId: string, jobId: string,
   token: string, signal: AbortSignal): Promise<CollectionIngestionJob> {
   const url = `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${encodeURIComponent(collectionId)}/ingestion-jobs/${jobId}/retry`;
-  const response = await fetch(url, { method: 'POST', headers: buildHeaders(token), signal });
+  const response = await apiFetch(url, { method: 'POST', headers: buildHeaders(token), signal });
   if (!response.ok) throw await parseErrorResponse(response, 'Could not schedule indexing.');
   return response.json();
 }
@@ -519,7 +536,7 @@ export async function fetchCollectionDocuments(
   token: string,
   signal?: AbortSignal,
 ): Promise<CollectionDocument[]> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}/documents`,
     {
       method: 'GET',
@@ -556,7 +573,7 @@ export async function updateCollectionMetadata(
   metadata: { name: string; description: string },
   token: string,
 ): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/collections/${encodeURIComponent(collectionId)}`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/collections/${encodeURIComponent(collectionId)}`, {
     method: 'PATCH',
     headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(metadata),
@@ -572,7 +589,7 @@ export async function downloadCollectionDocumentBlob(
   signal?: AbortSignal,
 ): Promise<Blob> {
   const url = getDocumentDownloadUrl(workspaceId, collectionId, documentId);
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     method: 'GET',
     headers: buildHeaders(token),
     cache: 'no-store',
@@ -591,7 +608,7 @@ export async function downloadCollectionDocumentBlob(
 export async function fetchCleanupStatus(workspace: string, collection: string, document: string | undefined, token: string): Promise<string> {
   const query = document ? `?${new URLSearchParams({ document_id: document })}` : '';
   const url = `${API_BASE_URL}/api/v1/workspaces/${workspace}/collections/${collection}/cleanup${query}`;
-  const response = await fetch(url, { headers: buildHeaders(token) });
+  const response = await apiFetch(url, { headers: buildHeaders(token) });
   if (!response.ok) throw await parseErrorResponse(response, 'Cleanup status unavailable.');
   return (await response.json()).state;
 }
@@ -602,7 +619,7 @@ export async function deleteCollectionDocument(
   documentId: string,
   token: string
 ): Promise<{ status: string; document_id: string; remaining_documents: number; message: string }> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}/documents/${documentId}`,
     {
       method: 'DELETE',
@@ -625,7 +642,7 @@ export async function deleteWorkspaceCollection(
   collectionId: string,
   token: string
 ): Promise<{ status: string; collection_id: string; message: string }> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/workspaces/${workspaceId}/collections/${collectionId}`,
     {
       method: 'DELETE',
@@ -680,7 +697,7 @@ export async function queryDocuments(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(`${API_BASE_URL}/api/v1/query`, {
+    const response = await apiFetch(`${API_BASE_URL}/api/v1/query`, {
       method: 'POST',
       headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
@@ -788,7 +805,7 @@ export async function fetchQueryHistory(
   if (options.collectionId) params.set('collection_id', options.collectionId);
 
   const url = `${API_BASE_URL}/api/v1/query-history${params.toString() ? `?${params.toString()}` : ''}`;
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     method: 'GET',
     headers: buildHeaders(token),
     cache: 'no-store',
@@ -807,7 +824,7 @@ export async function fetchQueryHistoryDetail(
   token: string,
   signal?: AbortSignal,
 ): Promise<QueryHistoryDetail> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/query-history/${encodeURIComponent(historyId)}`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/query-history/${encodeURIComponent(historyId)}`, {
     method: 'GET',
     headers: buildHeaders(token),
     cache: 'no-store',
@@ -826,7 +843,7 @@ export async function fetchQueryHistoryDetail(
 // ============================================================================
 
 export async function initiateGuestSession(): Promise<GuestSessionResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/session`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/guest/session`, {
     method: 'POST',
     headers: buildHeaders(),
   });
@@ -839,7 +856,7 @@ export async function initiateGuestSession(): Promise<GuestSessionResponse> {
 }
 
 export async function fetchGuestSessionStatus(token: string): Promise<GuestSessionStatusResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/session`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/guest/session`, {
     method: 'GET',
     headers: buildHeaders(token),
   });
@@ -852,7 +869,7 @@ export async function fetchGuestSessionStatus(token: string): Promise<GuestSessi
 }
 
 export async function terminateGuestSession(token: string): Promise<GuestSessionTerminationResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/session/terminate`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/guest/session/terminate`, {
     method: 'POST',
     headers: buildHeaders(token),
   });
@@ -869,7 +886,7 @@ export async function createGuestCollection(
   description: string | undefined,
   token: string
 ): Promise<GuestCollection> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/collections`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/guest/collections`, {
     method: 'POST',
     headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify({ name, description }),
@@ -883,7 +900,7 @@ export async function createGuestCollection(
 }
 
 export async function fetchGuestCollections(token: string): Promise<GuestCollection[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/collections`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/guest/collections`, {
     method: 'GET',
     headers: buildHeaders(token),
   });
@@ -919,7 +936,7 @@ export async function uploadGuestDocument(
 }
 
 export async function fetchGuestDocuments(token: string, signal?: AbortSignal): Promise<GuestDocument[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/documents`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/guest/documents`, {
     method: 'GET',
     headers: buildHeaders(token),
     signal,
@@ -933,7 +950,7 @@ export async function fetchGuestDocuments(token: string, signal?: AbortSignal): 
 }
 
 export async function fetchGuestJobs(token: string, signal?: AbortSignal): Promise<GuestJob[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/jobs`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/guest/jobs`, {
     method: 'GET',
     headers: buildHeaders(token),
     signal,
@@ -947,7 +964,7 @@ export async function fetchGuestJobs(token: string, signal?: AbortSignal): Promi
 }
 
 export async function fetchGuestHistory(token: string, signal?: AbortSignal): Promise<{ items: GuestHistoryRecord[]; total: number }> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/history`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/guest/history`, {
     method: 'GET',
     headers: buildHeaders(token),
     cache: 'no-store',
@@ -969,7 +986,7 @@ export async function recordGuestQuery(
   citationsCount: number,
   token: string
 ): Promise<{ status: string; id: string }> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/guest/history/record`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/guest/history/record`, {
     method: 'POST',
     headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify({

@@ -82,6 +82,21 @@ Check that the approved preflight returns the exact allowed origin and the unapp
 
 ## Durable worker and operations
 
+### Keep a worker running for faster uploads
+
+GitHub Actions allocates a runner for each batch. That wait and runner setup can exceed 40 seconds before indexing starts. For a tighter latency target, deploy the existing CPU worker on a host that stays running. The [hosted worker Compose file](../compose.hosted-worker.yaml) connects only to the existing durable queue and private bucket. It bundles parser dependencies and warms the model before claiming the first upload.
+
+Create an ignored `.env.hosted-worker` on that host with the restricted `WORKER_DATABASE_URL` and all five `S3_*` values from the ingestion worker configuration. Match `DOCUMENT_PROCESSING` and `INGESTION_CHUNKING` to the hosted profile. Use the worker’s credentials and keep the file private.
+
+```sh
+docker compose -f compose.hosted-worker.yaml --env-file .env.hosted-worker up --build -d
+docker compose -f compose.hosted-worker.yaml --env-file .env.hosted-worker logs -f worker
+```
+
+Verify publication latency with representative uploads against the intended environment. Once the continuous worker is healthy, clear `INGESTION_DISPATCH_TOKEN` on the API to avoid starting a GitHub runner for each upload. Keep scheduled guest cleanup and recovery enabled. Database leases and snapshot publication checks coordinate overlapping consumers during the cutover. Include the host and continuous database polling in the operating budget.
+
+### Scheduled recovery
+
 The schedule fires at minute 17 every four hours. GitHub can delay or skip a run. Use manual dispatch for urgent work. Workflow concurrency permits one active job. Empty runs install only the lean dependencies. A due run restores the installed CPU packages keyed by the runner, Python version and hashed worker lockfile. It installs hash-locked packages on a cache miss, uses the pinned BGE model and processes up to five ingestion jobs. Newly prepared caches are saved after processing so cache uploads do not delay document publication. A model-only dispatch primes both caches without database credentials, with a 16-minute job cap and an 11-minute model-fetch cap. Each claim has an expiring token and heartbeat. SQL leases, tombstones and publication coordination protect retries and concurrent writers.
 
 The loop stops claiming by 250 seconds. The workflow gives the process 300 seconds, sends TERM, then kills after ten seconds if it remains active. An interrupted job remains durable and becomes eligible for stale-lease recovery and backoff. The next run also resumes erasure receipts and abandoned uploads. If individual large jobs repeatedly hit the hard stop, split the document or adjust the explicit workload limits and reassess minutes. Worker parsing bounds each PDF at 500 pages and two million extracted characters. No frontend token dispatch or artificial keep-alive is required.

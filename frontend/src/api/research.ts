@@ -1,4 +1,4 @@
-import { API_BASE_URL } from './client';
+import { API_BASE_URL, apiFetch } from './client';
 import type { SourceLocator } from '../types/query';
 
 export const researchModes = [
@@ -67,7 +67,7 @@ export interface ResearchResult extends ResearchScope {
 const base = API_BASE_URL + '/api/v1/research/v1';
 
 async function request<T>(path: string, signal: AbortSignal, token?: string, body?: object): Promise<T> {
-  const response = await fetch(base + path, {
+  const response = await apiFetch(base + path, {
     method: body ? 'POST' : 'GET', signal: AbortSignal.any([signal, AbortSignal.timeout(70_000)]), cache: 'no-store',
     headers: { ...(token && { Authorization: 'Bearer ' + token }), ...(body && { 'Content-Type': 'application/json' }) },
     ...(body && { body: JSON.stringify(body) }),

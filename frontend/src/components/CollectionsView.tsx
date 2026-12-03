@@ -313,6 +313,9 @@ export function CollectionsView({
     let isIndexing = false;
     let publicationPendingSince: number | null = null;
     let requestInFlight = false;
+    let consecutiveFailures = 0;
+    let sessionRejected = false;
+    let hasLoaded = false;
 
     async function loadProgress(initial: boolean) {
       if (requestInFlight || signal.aborted) return;
@@ -348,6 +351,9 @@ export function CollectionsView({
         setDocuments(nextDocs);
         setJobsError(null);
         setDocsError(null);
+        consecutiveFailures = 0;
+        sessionRejected = false;
+        hasLoaded = true;
         const scopedJobs = nextJobs.filter(job => job.collection_id === selectedColId);
         const publicationPending = nextDocs.some(doc => doc.collection_id === selectedColId && !doc.is_published &&
           scopedJobs.some(job => job.document_id === (doc.document_id || doc.id) && job.status === 'completed'));
@@ -357,14 +363,31 @@ export function CollectionsView({
           (publicationPendingSince !== null && now - publicationPendingSince < 32_000);
         hasPending = isIndexing || scopedJobs.some(job => job.status === 'queued');
       } catch (error) {
-        if (!signal.aborted) setJobsError(error instanceof Error ? error.message : 'Could not check indexing progress.');
+        if (signal.aborted) return;
+        const status = (error as { status?: number })?.status;
+        sessionRejected = status === 401 && !isGuest;
+        if (status === 401) {
+          setJobsError(isGuest ? 'Checking your guest session…' : 'Your sign-in could not be verified. Sign in again to refresh your documents.');
+          if (isGuest) {
+            consecutiveFailures += 1;
+            void refreshGuestStatus();
+          }
+        } else if (status === 403 || status === 404) {
+          setJobsError('This collection is unavailable. Refresh or select another collection.');
+        } else {
+          consecutiveFailures += 1;
+          if (!hasLoaded || consecutiveFailures > 1) {
+            setJobsError('Could not refresh documents. Citenza will retry automatically.');
+          }
+        }
       } finally {
         requestInFlight = false;
         if (!signal.aborted) {
           setIsDocsLoading(false);
           const hidden = document.visibilityState === 'hidden';
-          if (hasPending || (!hidden && (!isGuest || publicationPendingSince !== null))) {
-            const interval = hasPending ? (hidden ? 28_000 : isIndexing ? 3_000 : 5_000) : 20_000;
+          if (!sessionRejected && (consecutiveFailures || hasPending || (!hidden && (!isGuest || publicationPendingSince !== null)))) {
+            const interval = hidden ? 28_000 : consecutiveFailures ? Math.min(20_000, 2_000 * 2 ** (consecutiveFailures - 1))
+              : isIndexing ? 3_000 : hasPending ? 5_000 : 20_000;
             timer = window.setTimeout(() => void loadProgress(false), interval);
           }
         }
@@ -378,12 +401,14 @@ export function CollectionsView({
 
     void loadProgress(true);
     document.addEventListener('visibilitychange', refreshWhenVisible);
+    window.addEventListener('online', refreshWhenVisible);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.removeEventListener('online', refreshWhenVisible);
     };
-  }, [token, workspaceId, selectedColId, isGuest, guestToken, progressRefresh]);
+  }, [token, workspaceId, selectedColId, isGuest, guestToken, progressRefresh, refreshGuestStatus]);
 
   // Handler: Preset selection for rapid collection creation
   const handleSelectPreset = (preset: {
