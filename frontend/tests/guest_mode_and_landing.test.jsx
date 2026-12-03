@@ -234,16 +234,14 @@ test('3. SessionSettingsView: shows guest quotas, expiry and the cleanup action'
 });
 
 // ----------------------------------------------------------------------------
-// Test 4: Ingestion Reality Guard on CollectionsView
+// Test 4: Collection upload and indexing controls appear after selecting a collection
 // ----------------------------------------------------------------------------
-test('4. CollectionsView: renders Free-Tier Ingestion Reality Guard and accurate queue status', () => {
+test('4. CollectionsView: hides upload and queue controls before a collection is selected', () => {
   const html = renderWithProviders(React.createElement(CollectionsView, {
     onNavigateToResearch: () => {},
   }));
 
-  assert.match(html, /Publishing schedule/);
-  assert.match(html, /Uploads queue for background indexing/);
-  assert.match(html, /Progress updates automatically/);
-  assert.match(html, /Search becomes available when the worker publishes the index/);
+  assert.match(html, /Collections &amp; documents/);
+  assert.doesNotMatch(html, /Choose files|Indexing activity/);
 });
 

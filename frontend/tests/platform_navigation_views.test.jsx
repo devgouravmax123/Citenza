@@ -85,9 +85,9 @@ test('2. DashboardView: renders platform banner, quick actions, and collection s
 });
 
 // ----------------------------------------------------------------------------
-// Test 3: CollectionsView renders domain templates and asynchronous ingestion notices
+// Test 3: CollectionsView renders a focused anonymous entry state
 // ----------------------------------------------------------------------------
-test('3. CollectionsView: renders domain templates, upload notices, and asynchronous ingestion architecture', () => {
+test('3. CollectionsView: shows the sign-in prompt before library management controls', () => {
   const html = renderWithProviders(
     React.createElement(CollectionsView, {
       onNavigateToResearch: () => {},
@@ -95,14 +95,8 @@ test('3. CollectionsView: renders domain templates, upload notices, and asynchro
   );
 
   assert.match(html, /Collections &amp; documents/);
-  // Domain templates
-  assert.match(html, /Research/);
-  assert.match(html, /Financial/);
-  assert.match(html, /Legal/);
-  assert.match(html, /Tech Docs/);
-  // Ingestion guidance
-  assert.match(html, /Publishing schedule/);
-  assert.match(html, /Search becomes available when the worker publishes the index/);
+  assert.match(html, /Sign in or continue as a guest to manage collections/);
+  assert.doesNotMatch(html, /Upload documents|Indexing activity|New collection/);
 });
 
 // ----------------------------------------------------------------------------
@@ -118,6 +112,7 @@ test('4. QueryHistoryView: renders ledger header and persistent research notice'
   assert.match(html, /Research history/);
   assert.match(html, /Reopen a saved answer/);
   assert.match(html, /Sign In Required for Persistent Query History/);
+  assert.doesNotMatch(html, /Evidence &amp; Citation Inspector/);
 });
 
 // ----------------------------------------------------------------------------
@@ -160,11 +155,11 @@ test('7. CollectionsView: shows unauthenticated notice and guards collection cre
   const html = renderWithProviders(
     React.createElement(CollectionsView, {
       onNavigateToResearch: () => {},
+      onOpenAuthModal: () => {},
     })
   );
 
-  // When unauthenticated, shows Sign In or Continue as Guest banner
-  assert.match(html, /Sign In or Continue as Guest/, 'Renders authentication required advisory');
-  assert.match(html, /Sign In to Create Collection/, 'Creation button prompts sign in when unauthenticated');
+  assert.match(html, /<button[^>]*>Sign in<\/button>/);
+  assert.doesNotMatch(html, /New collection|Create collection/);
 });
 

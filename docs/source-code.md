@@ -1,6 +1,6 @@
 # Citenza corresponding source
 
-Citenza’s original code in this release is available under [GNU Affero General Public License version 3](../LICENSE), with [copyright and third-party notices](../NOTICE.md). Hosted users can copy the matching source at no charge from the **Source code** link on the landing page or in the workspace footer. Direct API users can follow `/source-code` or the link in the API description. Hosted links carry the deployed Git commit so earlier releases keep their own source and notices.
+Citenza’s original code in this release is available under [GNU Affero General Public License version 3](../LICENSE), with [copyright and third-party notices](../NOTICE.md). Hosted users can copy the matching source at no charge from **Open-source licenses** in Account Settings or Guest Session, or directly at `/source-code.html`. Direct API users can follow `/source-code` or the link in the API description. Hosted links carry the deployed Git commit so earlier releases keep their own source and notices.
 
 ## Build and run the corresponding version
 

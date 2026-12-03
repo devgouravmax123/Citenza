@@ -67,7 +67,7 @@ function AssistantMain() {
   const [selectedCollectionId, selectCollection] = useState<string>('');
   const activeQuery = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => { activeQuery.current?.abort(); }, []);
-  function clearResearch() {
+  function clearResearch({ resetComposer = true } = {}) {
     activeQuery.current?.abort();
     setResponse(null);
     setLastSubmittedRequest(null);
@@ -76,11 +76,11 @@ function AssistantMain() {
     setConversationTitle('');
     setError(null);
     setIsLoading(false);
-    setComposerVersion(version => version + 1);
+    if (resetComposer) setComposerVersion(version => version + 1);
   }
   function setSelectedCollectionId(id: string) {
     if (id === selectedCollectionId) return;
-    clearResearch();
+    clearResearch({ resetComposer: false });
     selectCollection(id);
   }
   const [isCollectionsLoading, setIsCollectionsLoading] = useState<boolean>(true);
@@ -234,7 +234,8 @@ function AssistantMain() {
 
   const handleReplayHistoryQuery = (queryText: string, collectionId: string) => {
     if (!combinedCollections.some(collection => collection.collection_id === collectionId)) return;
-    setSelectedCollectionId(collectionId);
+    clearResearch();
+    selectCollection(collectionId);
     setActiveTab('research');
     setShowAdvancedResearch(false);
     void handleQuerySubmit({
@@ -288,7 +289,7 @@ function AssistantMain() {
           }
         }}
         onRetryHealth={checkHealth}
-        onNewResearch={() => { clearResearch(); setActiveTab('research'); }}
+        onNewResearch={() => { clearResearch(); setShowAdvancedResearch(false); setActiveTab('research'); }}
       />
 
       {/* Main Container */}
@@ -333,13 +334,13 @@ function AssistantMain() {
             </div>
 
             {showAdvancedResearch && researchEnabled && researchToken ? <Suspense fallback={<p role="status">Opening research…</p>}>
-              <AdvancedResearch key={composerVersion} token={researchToken} workspaceId={activeWorkspaceId}
+              <AdvancedResearch key={JSON.stringify([composerVersion, selectedCollectionId])} token={researchToken} workspaceId={activeWorkspaceId}
                 experimental={researchCapabilities.experimental}
                 collectionId={selectedCollectionId} collections={combinedCollections} selectCollection={setSelectedCollectionId} />
             </Suspense> : <>
             {/* Main Search and Configuration Form */}
             <QueryForm
-              key={composerVersion}
+              key={`composer-${composerVersion}`}
               isLoading={isLoading}
               onSubmit={request => void handleQuerySubmit(request)}
               collections={combinedCollections}
@@ -366,7 +367,7 @@ function AssistantMain() {
               {displayedQuestion !== lastSubmittedRequest.query && <small>Includes context from your previous question.</small>}
             </div>}
             <ResultsPanel
-              key={lastSubmittedRequest ? JSON.stringify(lastSubmittedRequest) : composerVersion}
+              key={lastSubmittedRequest ? `answer-${JSON.stringify(lastSubmittedRequest)}` : `answer-${composerVersion}`}
               isLoading={isLoading}
               error={error}
               response={response}
@@ -403,13 +404,15 @@ function AssistantMain() {
 
         {/* Tab 6: Session Settings / Account Settings View */}
         {activeTab === 'session' && (
-          <SessionSettingsView
-            onOpenAuthModal={handleOpenAuthModal}
-            onSessionEnded={() => setActiveTab('dashboard')}
-          />
+          <>
+            <SessionSettingsView
+              onOpenAuthModal={handleOpenAuthModal}
+              onSessionEnded={() => setActiveTab('dashboard')}
+            />
+            <div className="settings-licenses"><SourceCodeLink /></div>
+          </>
         )}
         </Suspense>
-        <footer className="workspace-source-footer"><SourceCodeLink /></footer>
       </main>
 
       {/* Global Auth Modal */}

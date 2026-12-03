@@ -27,7 +27,7 @@ import {
   updateCollectionMetadata,
 } from '../api/client';
 
-function DeletionDialog({ titleId, busy, dismiss, children }: {
+function CollectionDialog({ titleId, busy, dismiss, children }: {
   titleId: string;
   busy: boolean;
   dismiss: () => void;
@@ -93,6 +93,7 @@ export function CollectionsView({
     deleteExistingCollection,
     refreshCollections,
     isCollectionsLoading: isWsColsLoading,
+    collectionsError,
   } = useWorkspace();
 
   // Guest Collections State
@@ -102,7 +103,7 @@ export function CollectionsView({
   // Create Collection Form State
   const [newColName, setNewColName] = useState('');
   const [newColDesc, setNewColDesc] = useState('');
-  const [newColPolicy, setNewColPolicy] = useState<'general_static'>('general_static');
+  const [showCreate, setShowCreate] = useState(false);
   const [isCreatingCol, setIsCreatingCol] = useState(false);
   const [createColError, setCreateColError] = useState<string | null>(null);
   const [createColSuccess, setCreateColSuccess] = useState<string | null>(null);
@@ -368,11 +369,9 @@ export function CollectionsView({
     id: string;
     name: string;
     desc: string;
-    policy: 'general_static';
   }) => {
     setNewColName(preset.name);
     setNewColDesc(preset.desc);
-    setNewColPolicy(preset.policy);
     setCreateColError(null);
     setCreateColSuccess(null);
   };
@@ -414,7 +413,7 @@ export function CollectionsView({
         const collection = await createNewCollection({
           name: newColName.trim(),
           description: newColDesc.trim() || undefined,
-          policy_name: newColPolicy,
+          policy_name: 'general_static',
         });
         setCreateColSuccess(`Collection "${newColName}" created successfully!`);
         setSelectedColId(collection.id);
@@ -422,6 +421,7 @@ export function CollectionsView({
 
       setNewColName('');
       setNewColDesc('');
+      setShowCreate(false);
     } catch (err) {
       setCreateColError(err instanceof Error ? err.message : 'Failed to create collection.');
     } finally {
@@ -644,397 +644,77 @@ export function CollectionsView({
     }
   };
 
+  const selectedCollection = currentCollections.find(collection => collection.id === selectedColId);
+  const loadingCollections = isWsColsLoading || isGuestColsLoading;
+  const canCreate = isGuest
+    ? !guestSession || guestSession.collections_count < guestSession.quotas.max_collections
+    : !!activeWorkspace && canManage;
+
   return (
-    <div className="management-view space-y-6">
-      {/* Header section */}
-      <section className="border-b border-slate-800/80 pb-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="page-heading">
-              Collections &amp; documents
-            </h1>
-            <p className="text-sm text-slate-300 mt-1 max-w-3xl leading-relaxed">
-              Organize documents into dedicated collections across research papers, financial filings, technical
-              manuals, and regulatory policies. Upload {documentFormats.pdfOnly ? 'PDFs' : 'documents'} and track ingestion status.
-            </p>
-          </div>
-
-          {selectedColId && (
-            <button
-              onClick={() => onNavigateToResearch(selectedColId)}
-              className="px-4 py-2 bg-gradient-to-r from-teal-500 to-cyan-600 hover:from-teal-400 hover:to-cyan-500 text-slate-950 font-semibold text-xs rounded-xl transition shadow-md shadow-teal-500/20 cursor-pointer flex items-center justify-center gap-1.5 self-start sm:self-auto shrink-0"
-            >
-              <span>🔍</span>
-              <span>Ask AI in this Collection</span>
-            </button>
-          )}
+    <div className="management-view library-view">
+      <header className="view-heading">
+        <div>
+          <h1 className="page-heading">Collections &amp; documents</h1>
+          <p className="page-description">Organize your sources and track when they’re ready to research.</p>
         </div>
-      </section>
+        {canCreate && <button className="button button-primary" type="button" onClick={() => {
+          setCreateColError(null);
+          setShowCreate(true);
+        }}><Icon name="plus" size={17} /> New collection</button>}
+      </header>
 
-      {/* Guest Mode Notice Banner */}
-      {isGuest && (
-        <div className="rounded-xl border border-amber-800/80 bg-amber-950/40 p-4 space-y-1">
-          <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-            <span>Ephemeral Guest Sandbox</span>
-          </div>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            {guestSession ? `${guestSession.quotas.max_collections} collection, ${guestSession.quotas.max_documents} ${documentFormats.pdfOnly ? 'PDFs' : 'documents'} and ${guestSession.quotas.max_upload_bytes / (1024 * 1024)} MiB total upload capacity.` : 'Guest upload limits apply.'}
-            {' '}Access ends when the session expires or you end it. Physical cleanup may follow.
-          </p>
-        </div>
-      )}
-
-      {/* Ingestion Worker Architectural Guidance Notice */}
-      <div className="rounded-xl border border-cyan-900/50 bg-gradient-to-r from-cyan-950/30 via-slate-900/40 to-slate-950 p-4 text-xs text-slate-300 space-y-2">
-        <div className="flex items-center gap-2 text-cyan-300 font-semibold">
-          <Icon name="settings" size={16} />
-          <span>Publishing schedule</span>
-        </div>
-        <p className="leading-relaxed text-slate-300">
-          Uploads queue for background indexing. Progress updates automatically while this page is open.
-        </p>
-        <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800/80 flex items-start gap-2 text-[11px] text-amber-300/90">
-          <span className="shrink-0 mt-0.5">⚠️</span>
-          <span>
-            Search becomes available when the worker publishes the index.
-          </span>
-        </div>
-      </div>
-
-      {/* Unauthenticated Alert if anonymous */}
-      {!isAuthenticated && !isGuest && (
-        <div className="rounded-xl border border-amber-900/60 bg-amber-950/30 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h3 className="text-sm font-semibold text-amber-300 flex items-center gap-2">
-              <span>🔒</span>
-              <span>Sign In or Continue as Guest</span>
-            </h3>
-            <p className="text-xs text-slate-400">
-              Sign in to manage persistent workspaces or try Guest Mode for an instant 24-hour sandbox.
-            </p>
-          </div>
-          {onOpenAuthModal && (
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => onOpenAuthModal('login')}
-                className="px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition cursor-pointer"
-              >
-                Sign In
-              </button>
-              <button
-                onClick={() => onOpenAuthModal('signup')}
-                className="px-3.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition border border-slate-700 cursor-pointer"
-              >
-                Sign Up
-              </button>
+      {isGuest && <p className="form-note">
+        Guest collections expire with your session.
+        {guestSession && ` Upload limit: ${guestSession.quotas.max_documents} ${documentFormats.pdfOnly ? 'PDFs' : 'documents'} and ${guestSession.quotas.max_upload_bytes / (1024 * 1024)} MiB total.`}
+      </p>}
+      {collectionsError && !isGuest && <p role="alert" className="inline-error">{collectionsError}</p>}
+      {(createColSuccess || deleteColSuccess) && <p role="status" className="form-note">{createColSuccess || deleteColSuccess}</p>}
+      {!isAuthenticated && !isGuest && <div className="library-empty">
+        <Icon name="lock" />
+        <p>Sign in or continue as a guest to manage collections.</p>
+        {onOpenAuthModal && <button type="button" className="button button-primary" onClick={() => onOpenAuthModal('login')}>Sign in</button>}
+      </div>}
+      {loadingCollections ? <p role="status" className="form-note">Loading collections…</p> : selectedCollection ? (
+        <>
+          <div className="library-toolbar">
+            <div className="field-label">
+              <label htmlFor="library-collection">Collection</label>
+              <select id="library-collection" value={selectedColId} onChange={event => setSelectedColId(event.target.value)}>
+                {currentCollections.map(collection => <option key={collection.id} value={collection.id}>{collection.name}</option>)}
+              </select>
             </div>
-          )}
-        </div>
-      )}
-
-      {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left Column: Collection Management & Creation (5 cols) */}
-        <div className="lg:col-span-5 space-y-6">
-          {/* Workspace Collections Card */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                <span>📚</span>
-                <span>{isGuest ? 'Guest Collections' : 'Workspace Collections'}</span>
-              </h2>
-              <span className="text-xs font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                {currentCollections.length} total
-              </span>
-            </div>
-
-            {deleteColSuccess && (
-              <div className="p-3 bg-emerald-950/60 border border-emerald-800/80 rounded-lg text-xs text-emerald-300">
-                {deleteColSuccess}
-              </div>
-            )}
-
-            {deleteColError && (
-              <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">
-                {deleteColError}
-              </div>
-            )}
-
-            {isWsColsLoading || isGuestColsLoading ? (
-              <div className="p-4 text-center text-xs text-slate-400 animate-pulse">
-                Loading collections...
-              </div>
-            ) : !isGuest && isAuthenticated && !activeWorkspace ? (
-              <div className="p-4 text-center rounded-lg border border-dashed border-amber-800/80 bg-amber-950/20 text-xs text-amber-300">
-                No active workspace selected. Please select or create a workspace from the header dropdown to view collections.
-              </div>
-            ) : currentCollections.length === 0 ? (
-              <div className="p-4 text-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-400">
-                {isGuest
-                  ? 'No guest collection yet. Create one below to upload documents.'
-                  : 'No private collections yet in this workspace. Create one below to upload documents.'}
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                {currentCollections.map((col) => {
-                  const isSelected = col.id === selectedColId;
-                  return (
-                    <div
-                      key={col.id}
-                      className={`p-3 rounded-lg border transition flex items-center justify-between gap-3 ${
-                        isSelected
-                          ? 'bg-cyan-950/40 border-cyan-700/80 shadow-sm'
-                          : 'bg-slate-950/60 border-slate-800/80 hover:border-slate-700'
-                      }`}
-                    >
-                      <button type="button" className="min-w-0 flex-1 text-left cursor-pointer" onClick={() => setSelectedColId(col.id)} aria-pressed={isSelected}>
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-xs text-white truncate">
-                            {col.name}
-                          </span>
-                          {isSelected && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0" />
-                          )}
-                        </div>
-                      </button>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {canManage && !isGuest && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCollectionToDelete({ id: col.id, name: col.name });
-                              setTypedCollectionConfirmName('');
-                              setDeleteColError(null);
-                            }}
-                            className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-950/60 transition cursor-pointer border border-transparent hover:border-rose-900/60"
-                            title={`Delete collection "${col.name}"`}
-                            aria-label={`Delete collection ${col.name}`}
-                          >
-                            🗑️
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Create Collection Form */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-4">
-            <div>
-              <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                <span>✨</span>
-                <span>{isGuest ? 'Create Temporary Collection' : 'Create New Collection'}</span>
-              </h2>
-              <p className="text-xs text-slate-400 mt-1">
-                {isGuest
-                  ? 'Configure your 1 temporary collection for this guest session.'
-                  : 'Select a domain preset or configure a custom document collection.'}
-              </p>
-            </div>
-
-            {/* Domain Presets */}
-            {!isGuest && (
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">
-                  Domain Templates
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    {
-                      id: 'research-papers',
-                      name: 'Academic & Research Papers',
-                      desc: 'Preprints, peer-reviewed journals, and scientific literature.',
-                      policy: 'general_static' as const,
-                      label: 'Research',
-                    },
-                    {
-                      id: 'financial-reports',
-                      name: 'Financial & Quarterly Filings',
-                      desc: 'Quarterly statements, audit reports, and investor disclosures.',
-                      policy: 'general_static' as const,
-                      label: 'Financial',
-                    },
-                    {
-                      id: 'legal-contracts',
-                      name: 'Legal Contracts & Agreements',
-                      desc: 'Master service agreements, vendor terms, and contractual clauses.',
-                      policy: 'general_static' as const,
-                      label: 'Legal',
-                    },
-                    {
-                      id: 'tech-manuals',
-                      name: 'Technical Architecture & RFCs',
-                      desc: 'System architecture specs, API guidelines, and technical runbooks.',
-                      policy: 'general_static' as const,
-                      label: 'Tech Docs',
-                    },
-                    {
-                      id: 'company-policies',
-                      name: 'Company Policies & Operations',
-                      desc: 'Standard operating procedures, governance, and organization policies.',
-                      policy: 'general_static' as const,
-                      label: 'Policies',
-                    },
-                  ].map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handleSelectPreset(preset)}
-                      className="px-2 py-1 text-[11px] font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 rounded-md transition cursor-pointer"
-                    >
-                      + {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {createColError && (
-              <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">
-                {createColError}
-              </div>
-            )}
-
-            {createColSuccess && (
-              <div className="p-3 bg-emerald-950/60 border border-emerald-800/80 rounded-lg text-xs text-emerald-300">
-                {createColSuccess}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateCollection} className="space-y-3">
-              <div>
-                <label htmlFor="new-collection-name" className="block text-xs font-medium text-slate-300 mb-1">
-                  Display Name *
-                </label>
-                <input
-                  id="new-collection-name"
-                  type="text"
-                  required
-                  value={newColName}
-                  onChange={(e) => setNewColName(e.target.value)}
-                  placeholder="e.g. Q1 2025 Financial Filings"
-                  className="w-full px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white focus:border-cyan-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="new-collection-description" className="block text-xs font-medium text-slate-300 mb-1">
-                  Description
-                </label>
-                <textarea
-                  id="new-collection-description"
-                  rows={2}
-                  value={newColDesc}
-                  onChange={(e) => setNewColDesc(e.target.value)}
-                  placeholder="Purpose, domain context, or ingestion notes..."
-                  className="w-full px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white focus:border-cyan-500 focus:outline-none"
-                />
-              </div>
-
-              {!isGuest && (
+            <div className="library-actions">
+              {canManage && !isGuest && <details className="collection-actions" key={selectedColId}>
+                <summary className="button button-outlined">Manage <Icon name="down" size={15} /></summary>
                 <div>
-                  <label htmlFor="new-collection-policy" className="block text-xs font-medium text-slate-300 mb-1">
-                    Grounding Policy
-                  </label>
-                  <select
-                    id="new-collection-policy"
-                    value={newColPolicy}
-                    onChange={(e) => setNewColPolicy(e.target.value as 'general_static')}
-                    className="w-full px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white focus:border-cyan-500 focus:outline-none"
-                  >
-                    <option value="general_static">General Static (General Documents, Research, Tech)</option>
-                  </select>
+                  <button type="button" className="button button-quiet" onClick={event => {
+                    const menu = event.currentTarget.closest('details');
+                    menu?.querySelector('summary')?.focus();
+                    menu?.removeAttribute('open');
+                    setEditError('');
+                    setEdit({ id: selectedCollection.id, name: selectedCollection.name, description: selectedCollection.description ?? '' });
+                  }}>Edit collection</button>
+                  <button type="button" className="button button-quiet danger-action" onClick={event => {
+                    const menu = event.currentTarget.closest('details');
+                    menu?.querySelector('summary')?.focus();
+                    menu?.removeAttribute('open');
+                    setCollectionToDelete({ id: selectedCollection.id, name: selectedCollection.name });
+                    setTypedCollectionConfirmName('');
+                    setDeleteColError(null);
+                  }}>Delete collection</button>
                 </div>
-              )}
-
-              {isAuthenticated && activeWorkspace && !canManage && <p className="text-xs text-slate-400">Only workspace owners and admins can create collections.</p>}
-              <button
-                type={isAuthenticated || isGuest ? 'submit' : 'button'}
-                onClick={isAuthenticated || isGuest ? undefined : () => onOpenAuthModal?.('login')}
-                disabled={(isAuthenticated || isGuest) && (isCreatingCol || (!isGuest && (!activeWorkspace || !canManage)))}
-                title={!isGuest && isAuthenticated && !activeWorkspace ? 'Please select or create an active workspace first' : undefined}
-                className="button button-primary w-full"
-              >
-                {isCreatingCol
-                  ? 'Creating Collection...'
-                  : isGuest
-                  ? 'Create Temporary Collection'
-                  : isAuthenticated && !activeWorkspace
-                  ? 'Select Workspace to Create Collection'
-                  : isAuthenticated
-                  ? 'Create Collection'
-                  : 'Sign In to Create Collection'}
+              </details>}
+              <button className="button button-outlined" type="button" onClick={() => onNavigateToResearch(selectedColId)}>
+                Ask AI <Icon name="arrow" size={17} />
               </button>
-            </form>
-          </div>
-        </div>
-
-        {/* Right Column: PDF Upload & Ingestion Tracking (7 cols) */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Selected Collection Switcher Bar */}
-          <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <span className="text-xs text-slate-400 block">Target Collection:</span>
-              <span className="text-sm font-semibold text-white">
-                {currentCollections.find((c) => c.id === selectedColId)?.name ||
-                  (currentCollections.length > 0 ? 'Select a collection' : 'No collections available')}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              {canManage && selectedColId && !isGuest && <button className="button button-outlined" type="button" aria-label="Edit collection" onClick={() => {
-                const collection = currentCollections.find(item => item.id === selectedColId);
-                if (collection) { setEditError(''); setEdit({ id: collection.id, name: collection.name, description: collection.description ?? '' }); }
-              }}>Edit</button>}
-              {canManage && selectedColId && !isGuest && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const col = currentCollections.find((c) => c.id === selectedColId);
-                    if (col) {
-                      setCollectionToDelete({ id: col.id, name: col.name });
-                      setTypedCollectionConfirmName('');
-                      setDeleteColError(null);
-                    }
-                  }}
-                  className="px-2.5 py-1 text-xs text-rose-300 hover:text-white bg-rose-950/60 hover:bg-rose-900 border border-rose-800/80 rounded-lg transition cursor-pointer flex items-center gap-1"
-                  title="Permanently delete this collection"
-                >
-                  <span>🗑️</span>
-                  <span className="hidden sm:inline">Delete Collection</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleRefresh}
-                disabled={isJobsLoading || isDocsLoading}
-                className="px-2.5 py-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition cursor-pointer flex items-center gap-1"
-              >
-                <Icon name="refresh" size={15} />
-                <span>Refresh</span>
-              </button>
-              {selectedColId && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateToResearch(selectedColId)}
-                  className="px-3 py-1 text-xs font-semibold text-cyan-300 hover:text-white bg-cyan-950/80 border border-cyan-800/80 rounded-lg transition cursor-pointer"
-                >
-                  Ask AI &rarr;
-                </button>
-              )}
             </div>
           </div>
+          {selectedCollection.description && <p className="form-note library-description">{selectedCollection.description}</p>}
 
-          {/* PDF Upload Box */}
+          {/* Upload */}
           {canUpload ? (
-            <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-4">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <span>📄</span>
-                <span>Upload documents</span>
-              </h3>
+            <div className="library-panel space-y-4">
+              <h2 className="library-section-title"><Icon name="plus" size={17} /> Upload documents</h2>
 
               <div role="alert" className={uploadError ? 'p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300' : 'sr-only'}>
                 {uploadError}
@@ -1062,6 +742,7 @@ export function CollectionsView({
                     onClick={() => fileInputRef.current?.click()}>Choose files</button>
                   <p>Drop files here or select up to {batchLimit} at a time.</p>
                   <p>{documentFormats.label} · Up to 10 MiB per file</p>
+                  <p>Search becomes available after indexing.</p>
                 </div>
 
                 {uploadItems.length > 0 && <ul className="upload-list">
@@ -1088,101 +769,27 @@ export function CollectionsView({
                   Document reference <input value={uploadCircularNumber} maxLength={128} disabled={isUploading}
                     onChange={event => setUploadCircularNumber(event.target.value)} />
                 </label>}
-                <div className="phase8-actions">
+                {(pendingUploads.length > 0 || isUploading) && <div className="phase8-actions">
                   <button className="button button-primary" type="submit" disabled={isUploading || !pendingUploads.length || !selectedColId}>
                     {isUploading ? 'Uploading…' : pendingUploads.length > 0 && pendingUploads.every(item => item.state === 'failed')
                       ? 'Retry failed uploads' : pendingUploads.length > 1 ? `Upload ${pendingUploads.length} documents` : 'Upload document'}
                   </button>
                   {isUploading && <button className="button button-outlined" type="button"
                     onClick={() => activeUpload.current?.abort()}>Stop upload</button>}
-                </div>
+                </div>}
               </form>
             </div>
-          ) : (
-            <div className="bg-slate-900/40 border border-slate-800 rounded-xl p-5 text-center text-xs text-slate-400">
-              Your role ({userRole}) has read-only access. Only workspace Admins and Members can upload documents.
-            </div>
-          )}
-
-          {/* Ingestion Jobs List */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <span>⚡</span>
-                <span>Ingestion Pipeline Jobs</span>
-              </h3>
-              <span className="text-xs text-slate-400">{selectedJobs.length} {selectedJobs.length === 1 ? 'job' : 'jobs'}</span>
-            </div>
-
-            <div role="status" aria-atomic="true" className="sr-only">
-              {jobStatusSummary ? `Ingestion jobs. ${jobStatusSummary}.` : ''}
-            </div>
-            <div role="alert" className={jobsError ? 'p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300' : 'sr-only'}>
-              {jobsError}
-            </div>
-            {retryNotice && <p role={retryNotice.error ? 'alert' : 'status'} className="text-xs text-slate-300">{retryNotice.message}</p>}
-
-            {isJobsLoading ? (
-              <div className="p-4 text-center text-xs text-slate-400 animate-pulse">
-                Loading ingestion jobs...
-              </div>
-            ) : selectedJobs.length === 0 ? (
-              <div className="p-4 text-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-400">
-                No ingestion jobs for this collection yet.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {selectedJobs.map((job) => {
-                  const statusColors: Record<string, string> = {
-                    queued: 'bg-amber-950/80 text-amber-300 border-amber-800/60',
-                    processing: 'bg-cyan-950/80 text-cyan-300 border-cyan-800/60',
-                    completed: 'bg-emerald-950/80 text-emerald-300 border-emerald-800/60',
-                    failed: 'bg-rose-950/80 text-rose-300 border-rose-800/60',
-                  };
-                  const canRetry = !isGuest && canUpload && job.can_retry;
-                  return (
-                    <div
-                      key={job.job_id || job.id || job.document_id}
-                      className="p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-slate-200 truncate font-medium">
-                          {collectionDocuments.find(doc => (doc.document_id || doc.id) === job.document_id)?.title || 'Uploaded document'}
-                        </p>
-                        <div className="text-[11px] text-slate-400 mt-0.5">
-                          {job.status === 'failed' && (
-                            <span className="text-rose-400 block text-[10px] mt-0.5">
-                              {job.failure_message || 'Indexing failed. Check that the document opens and contains readable content.'}
-                              {!canRetry && ' Upload a corrected or readable copy to try again.'}
-                            </span>
-                          )}
-                        </div>
-                        {canRetry && <button type="button" className="button button-outlined mt-2" disabled={!!retrying}
-                          onClick={() => void retryIndexing(job)}>{retrying === job.job_id ? 'Scheduling retry…' : 'Retry indexing'}</button>}
-                      </div>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border shrink-0 ${
-                          statusColors[job.status] || 'bg-slate-800 text-slate-300 border-slate-700'
-                        }`}
-                      >
-                        {job.status === 'completed' ? 'Ready' : job.status === 'queued' && (job.attempt_count ?? job.retry_count) > 0 ? 'Retry scheduled'
-                          : { queued: 'Queued', processing: 'Processing', failed: 'Failed', cancelled: 'Canceled', duplicate: 'Duplicate' }[job.status]}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          ) : null}
 
           {/* Collection Documents Catalog */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-4">
+          <section className="library-panel space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <span>📄</span>
-                <span>Documents</span>
-              </h3>
-              <span className="text-xs text-slate-400">{collectionDocuments.length} {collectionDocuments.length === 1 ? 'document' : 'documents'}</span>
+              <h2 className="library-section-title"><Icon name="source" size={17} /> Documents</h2>
+              <div className="flex items-center gap-2">
+                <span className="form-note">{collectionDocuments.length}</span>
+                <button type="button" className="icon-button" aria-label="Refresh documents and indexing activity" title="Refresh"
+                  onClick={handleRefresh} disabled={isJobsLoading || isDocsLoading}><Icon name="refresh" size={16} /></button>
+              </div>
             </div>
             {collectionDocuments.length > 0 && <div className="document-filters">
               <label className="field-label">Search documents
@@ -1297,11 +904,185 @@ export function CollectionsView({
                   onClick={() => setDocumentLimit(documentLimit + 40)}>Show more documents</button>}
               </div>
             )}
+          </section>
+          <div role="status" aria-atomic="true" className="sr-only">
+            {jobStatusSummary ? `Indexing activity. ${jobStatusSummary}.` : ''}
           </div>
-        </div>
-      </div>
+          {jobsError && <p role="alert" className="inline-error">{jobsError}</p>}
+          <details className="library-panel indexing-details" key={selectedColId}>
+            <summary>
+              <span><Icon name="history" size={17} /> Indexing activity</span>
+              <span>{jobStatusSummary || 'No jobs yet'} <Icon name="down" size={15} /></span>
+            </summary>
+            <div className="space-y-3">
+              <p className="form-note">Progress updates automatically while this page is open.</p>
+              {retryNotice && <p role={retryNotice.error ? 'alert' : 'status'} className="text-xs text-slate-300">{retryNotice.message}</p>}
 
-      {edit && <DeletionDialog titleId="edit-collection-heading" busy={isSaving} dismiss={() => setEdit(null)}>
+              {isJobsLoading ? (
+                <div className="p-4 text-center text-xs text-slate-400 animate-pulse">
+                  Loading ingestion jobs...
+                </div>
+              ) : selectedJobs.length === 0 ? (
+                <div className="p-4 text-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-400">
+                  No ingestion jobs for this collection yet.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {selectedJobs.map((job) => {
+                    const statusColors: Record<string, string> = {
+                      queued: 'bg-amber-950/80 text-amber-300 border-amber-800/60',
+                      processing: 'bg-cyan-950/80 text-cyan-300 border-cyan-800/60',
+                      completed: 'bg-emerald-950/80 text-emerald-300 border-emerald-800/60',
+                      failed: 'bg-rose-950/80 text-rose-300 border-rose-800/60',
+                    };
+                    const canRetry = !isGuest && canUpload && job.can_retry;
+                    return (
+                      <div
+                        key={job.job_id || job.id || job.document_id}
+                        className="p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-slate-200 truncate font-medium">
+                            {collectionDocuments.find(doc => (doc.document_id || doc.id) === job.document_id)?.title || 'Uploaded document'}
+                          </p>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            {job.status === 'failed' && (
+                              <span className="text-rose-400 block text-[10px] mt-0.5">
+                                {job.failure_message || 'Indexing failed. Check that the document opens and contains readable content.'}
+                                {!canRetry && ' Upload a corrected or readable copy to try again.'}
+                              </span>
+                            )}
+                          </div>
+                          {canRetry && <button type="button" className="button button-outlined mt-2" disabled={!!retrying}
+                            onClick={() => void retryIndexing(job)}>{retrying === job.job_id ? 'Scheduling retry…' : 'Retry indexing'}</button>}
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border shrink-0 ${
+                            statusColors[job.status] || 'bg-slate-800 text-slate-300 border-slate-700'
+                          }`}
+                        >
+                          {job.status === 'completed' ? 'Ready' : job.status === 'queued' && (job.attempt_count ?? job.retry_count) > 0 ? 'Retry scheduled'
+                            : { queued: 'Queued', processing: 'Processing', failed: 'Failed', cancelled: 'Canceled', duplicate: 'Duplicate' }[job.status]}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </details>
+        </>
+      ) : (isAuthenticated || isGuest) && (
+        <div className="library-empty">
+          <Icon name="folder" size={26} />
+          <h2>{!isGuest && !activeWorkspace ? 'Choose a workspace' : 'No collections yet'}</h2>
+          <p>{!isGuest && !activeWorkspace ? 'Select a workspace from the header to see its collections.'
+            : canCreate ? 'Create a collection to upload your first documents.' : 'A workspace admin can create a collection for you.'}</p>
+        </div>
+      )}
+
+      {showCreate && <CollectionDialog titleId="create-collection-heading" busy={isCreatingCol} dismiss={() => setShowCreate(false)}>
+        <h2 id="create-collection-heading" className="page-heading">{isGuest ? 'New guest collection' : 'New collection'}</h2>
+        {/* Domain Presets */}
+        {!isGuest && (
+          <details className="space-y-2">
+            <summary className="form-note">Use a template</summary>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                {
+                  id: 'research-papers',
+                  name: 'Academic & Research Papers',
+                  desc: 'Preprints, peer-reviewed journals, and scientific literature.',
+                  label: 'Research',
+                },
+                {
+                  id: 'financial-reports',
+                  name: 'Financial & Quarterly Filings',
+                  desc: 'Quarterly statements, audit reports, and investor disclosures.',
+                  label: 'Financial',
+                },
+                {
+                  id: 'legal-contracts',
+                  name: 'Legal Contracts & Agreements',
+                  desc: 'Master service agreements, vendor terms, and contractual clauses.',
+                  label: 'Legal',
+                },
+                {
+                  id: 'tech-manuals',
+                  name: 'Technical Architecture & RFCs',
+                  desc: 'System architecture specs, API guidelines, and technical runbooks.',
+                  label: 'Tech Docs',
+                },
+                {
+                  id: 'company-policies',
+                  name: 'Company Policies & Operations',
+                  desc: 'Standard operating procedures, governance, and organization policies.',
+                  label: 'Policies',
+                },
+              ].map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleSelectPreset(preset)}
+                  className="px-2 py-1 text-[11px] font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 rounded-md transition cursor-pointer"
+                >
+                  + {preset.label}
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
+
+        {createColError && (
+          <div className="p-3 bg-rose-950/60 border border-rose-800/80 rounded-lg text-xs text-rose-300">
+            {createColError}
+          </div>
+        )}
+
+        <form onSubmit={handleCreateCollection} className="space-y-3">
+          <div>
+            <label htmlFor="new-collection-name" className="block text-xs font-medium text-slate-300 mb-1">
+              Display Name *
+            </label>
+            <input
+              id="new-collection-name"
+              type="text"
+              required
+              autoFocus
+              maxLength={255}
+              value={newColName}
+              onChange={(e) => setNewColName(e.target.value)}
+              placeholder="e.g. Q1 2025 Financial Filings"
+              className="w-full px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white focus:border-cyan-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="new-collection-description" className="block text-xs font-medium text-slate-300 mb-1">
+              Description
+            </label>
+            <textarea
+              id="new-collection-description"
+              rows={3}
+              maxLength={2000}
+              value={newColDesc}
+              onChange={(e) => setNewColDesc(e.target.value)}
+              placeholder="Purpose, domain context, or ingestion notes..."
+              className="w-full px-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white focus:border-cyan-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="button button-outlined" disabled={isCreatingCol}
+              onClick={() => setShowCreate(false)}>Cancel</button>
+            <button type="submit" className="button button-primary" disabled={isCreatingCol || !newColName.trim()}>
+              {isCreatingCol ? 'Creating…' : 'Create collection'}
+            </button>
+          </div>
+        </form>
+      </CollectionDialog>}
+
+      {edit && <CollectionDialog titleId="edit-collection-heading" busy={isSaving} dismiss={() => setEdit(null)}>
         <h2 id="edit-collection-heading" className="page-heading">Edit collection</h2>
         <form className="space-y-3" onSubmit={saveCollection}>
           <label className="field-label">Collection name<input autoFocus value={edit.name} required minLength={2} maxLength={255}
@@ -1312,10 +1093,10 @@ export function CollectionsView({
           <div className="flex flex-wrap gap-2 justify-end"><button type="button" className="button button-outlined" disabled={isSaving} onClick={() => setEdit(null)}>Cancel</button>
             <button type="submit" className="button button-primary" disabled={isSaving || edit.name.trim().length < 2}>{isSaving ? 'Saving…' : 'Save changes'}</button></div>
         </form>
-      </DeletionDialog>}
+      </CollectionDialog>}
       {/* Document Deletion Confirmation Modal */}
       {documentToDelete && typeof document !== 'undefined' && createPortal(
-        <DeletionDialog titleId="delete-document-heading" busy={isDeletingDoc} dismiss={() => { setDocumentToDelete(null); setDeleteDocError(null); }}>
+        <CollectionDialog titleId="delete-document-heading" busy={isDeletingDoc} dismiss={() => { setDocumentToDelete(null); setDeleteDocError(null); }}>
             <div className="flex items-center gap-3 text-rose-400">
               <span className="text-2xl">⚠️</span>
               <h3 id="delete-document-heading" className="text-lg font-bold text-white">Delete Document</h3>
@@ -1364,13 +1145,13 @@ export function CollectionsView({
                 )}
               </button>
             </div>
-        </DeletionDialog>,
+        </CollectionDialog>,
         document.body
       )}
 
       {/* Collection Deletion Confirmation Modal */}
       {collectionToDelete && typeof document !== 'undefined' && createPortal(
-        <DeletionDialog titleId="delete-collection-heading" busy={isDeletingCol} dismiss={() => { setCollectionToDelete(null); setTypedCollectionConfirmName(''); setDeleteColError(null); }}>
+        <CollectionDialog titleId="delete-collection-heading" busy={isDeletingCol} dismiss={() => { setCollectionToDelete(null); setTypedCollectionConfirmName(''); setDeleteColError(null); }}>
             <div className="flex items-center gap-3 text-rose-400">
               <span className="text-2xl">🚨</span>
               <h3 id="delete-collection-heading" className="text-lg font-bold text-white">Permanently Delete Collection</h3>
@@ -1433,7 +1214,7 @@ export function CollectionsView({
                 )}
               </button>
             </div>
-        </DeletionDialog>,
+        </CollectionDialog>,
         document.body
       )}
     </div>
