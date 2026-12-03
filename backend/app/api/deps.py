@@ -16,7 +16,7 @@ from app.persistence.postgres import get_api_repository_factory
 from app.core.config import Settings, get_settings
 from app.core.auth import decode_access_token
 from app.core.firebase import verify_firebase_id_token
-from app.models.auth import UserModel, WorkspaceModel, WorkspaceMembershipModel
+from app.models.auth import FirebaseAccountDeletionModel, UserModel, WorkspaceModel, WorkspaceMembershipModel
 from app.models.guest import GuestSessionModel
 from app.services.guest_service import _memory_guest_sessions, get_guest_workspace_id
 from sqlalchemy import func
@@ -211,6 +211,15 @@ def resolve_firebase_user(
                 db.rollback()
                 user = db.query(UserModel).filter(UserModel.firebase_uid == firebase_uid).first()
         return user
+
+    # A deleted identity can still present a cryptographically valid cached token.
+    # Validate its live status before provisioning a new application user.
+    if db.get(FirebaseAccountDeletionModel, firebase_uid) is not None:
+        raise HTTPException(status_code=401, detail="This account has been deleted.")
+    try:
+        verify_firebase_id_token(token, check_revoked=True)
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Firebase session is no longer valid.") from exc
 
     # 2. Check if an unlinked legacy user exists with the exact same email
     legacy_user = db.query(UserModel).filter(func.lower(UserModel.email) == normalized_email).first()

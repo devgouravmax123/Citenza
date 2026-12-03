@@ -18,7 +18,7 @@ import uuid
 import jwt
 import pytest
 from starlette.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.ext.compiler import compiles
@@ -41,7 +41,11 @@ from app.core.firebase import (
     reset_firebase_verifier_override,
 )
 from app.persistence.models import Base
-from app.models.auth import UserModel, WorkspaceModel, WorkspaceMembershipModel
+from app.models.auth import FirebaseAccountDeletionModel, UserModel, WorkspaceModel, WorkspaceMembershipModel
+from app.models.collection import CollectionModel
+from app.models.query_history import QueryHistoryModel
+from app.persistence.models import RegulatoryDocumentModel
+from app.services.account_deletion import finish_firebase_deletion
 from app.api.deps import get_db_session, get_db_session_optional
 
 
@@ -54,6 +58,10 @@ def sqlite_db():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+    @event.listens_for(engine, "connect")
+    def enforce_foreign_keys(connection, _record):
+        connection.execute("PRAGMA foreign_keys=ON")
+
     Base.metadata.create_all(bind=engine)
     SessionMaker = sessionmaker(bind=engine, expire_on_commit=False)
     session = SessionMaker()
@@ -645,4 +653,106 @@ def test_cors_headers_on_auth_errors(test_client, sqlite_db):
     )
     assert resp_409.status_code == 409
     assert resp_409.headers.get("access-control-allow-origin") == origin
+
+
+def test_delete_account_erases_owned_data_and_allows_same_email_signup(test_client, sqlite_db):
+    email = "delete-me@example.com"
+    password = "TestPass123!"
+    account = test_client.post("/api/v1/auth/signup", json={"email": email, "password": password}).json()
+    login_data = test_client.post("/api/v1/auth/login", json={"email": email, "password": password}).json()
+    headers = {"Authorization": f"Bearer {login_data['access_token']}"}
+    account_id = uuid.UUID(account["id"])
+    other = UserModel(email="other@example.com")
+    sqlite_db.add(other)
+    sqlite_db.flush()
+    owned = WorkspaceModel(name="Owned", slug="owned", owner_id=account_id)
+    shared = WorkspaceModel(name="Shared", slug="shared", owner_id=other.id)
+    sqlite_db.add_all([owned, shared])
+    sqlite_db.flush()
+    sqlite_db.add_all([
+        WorkspaceMembershipModel(workspace_id=owned.id, user_id=account_id, role="owner"),
+        WorkspaceMembershipModel(workspace_id=owned.id, user_id=other.id, role="member"),
+        WorkspaceMembershipModel(workspace_id=shared.id, user_id=account_id, role="member"),
+        CollectionModel(id="owned_docs", workspace_id=owned.id, name="Owned", policy_name="general_static"),
+        CollectionModel(id="shared_docs", workspace_id=shared.id, name="Shared", policy_name="general_static"),
+    ])
+    sqlite_db.flush()
+    sqlite_db.add_all([
+        RegulatoryDocumentModel(id="delete_doc", title="Owned document", workspace_id=owned.id, collection_id="owned_docs"),
+        RegulatoryDocumentModel(id="keep_doc", title="Shared document", workspace_id=shared.id, collection_id="shared_docs"),
+        QueryHistoryModel(user_id=account_id, workspace_id=shared.id, collection_id="shared_docs",
+                          query_text="My research", disposition="CONTROLLED_ABSTENTION"),
+        QueryHistoryModel(user_id=other.id, workspace_id=owned.id, collection_id="owned_docs",
+                          query_text="Research on owned documents", disposition="CONTROLLED_ABSTENTION"),
+        QueryHistoryModel(user_id=other.id, workspace_id=shared.id, collection_id="shared_docs",
+                          query_text="Other research", disposition="CONTROLLED_ABSTENTION"),
+    ])
+    sqlite_db.commit()
+
+    delete_url = "/api/v1/auth/me"
+    assert test_client.request("DELETE", delete_url, json={"password": password}).status_code == 401
+    rejected = test_client.request("DELETE", delete_url, headers=headers, json={"password": "wrong"})
+    assert rejected.status_code == 401
+    assert sqlite_db.query(UserModel).filter_by(id=account_id).count() == 1
+
+    deleted = test_client.request("DELETE", delete_url, headers=headers, json={"password": password})
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json() == {"cleanup_pending": True, "identity_pending": False}
+    assert test_client.get(delete_url, headers=headers).status_code == 401
+    assert [doc.id for doc in sqlite_db.query(RegulatoryDocumentModel).all()] == ["keep_doc"]
+    assert [workspace.slug for workspace in sqlite_db.query(WorkspaceModel).all()] == ["shared"]
+    assert [row.query_text for row in sqlite_db.query(QueryHistoryModel).all()] == ["Other research"]
+    assert sqlite_db.query(WorkspaceMembershipModel).count() == 0
+
+    recreated = test_client.post("/api/v1/auth/signup", json={"email": email, "password": password})
+    assert recreated.status_code == 201
+    assert recreated.json()["id"] != account["id"]
+
+
+def test_delete_firebase_account_retries_and_rejects_old_identity(test_client, sqlite_db, monkeypatch):
+    uid = "delete-firebase-user"
+    email = "firebase-delete@example.com"
+    identity = {"uid": uid, "email": email, "email_verified": True,
+                "auth_time": int(datetime.now(timezone.utc).timestamp()) - 600}
+    set_firebase_verifier_override(lambda _token: identity)
+    headers = {"Authorization": "Bearer verified-firebase-token"}
+    initial = test_client.get("/api/v1/auth/me", headers=headers)
+    assert initial.status_code == 200
+
+    delete_url = "/api/v1/auth/me"
+    assert test_client.request("DELETE", delete_url, headers=headers, json={}).status_code == 401
+    identity["auth_time"] = int(datetime.now(timezone.utc).timestamp())
+
+    def unavailable(_uid):
+        raise RuntimeError("Temporary provider failure")
+
+    monkeypatch.setattr("app.services.account_deletion.delete_firebase_identity", unavailable)
+    deleted = test_client.request("DELETE", delete_url, headers=headers, json={})
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["identity_pending"]
+    assert test_client.get(delete_url, headers=headers).status_code == 401
+    assert sqlite_db.query(UserModel).filter_by(email=email).count() == 0
+
+    removed_uids = []
+    monkeypatch.setattr("app.services.account_deletion.delete_firebase_identity", removed_uids.append)
+    pending = sqlite_db.get(FirebaseAccountDeletionModel, uid)
+    pending.next_attempt_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    sqlite_db.commit()
+    assert finish_firebase_deletion(sqlite_db)
+    assert removed_uids == [uid]
+    assert sqlite_db.get(FirebaseAccountDeletionModel, uid) is None
+
+    def verify_provider_status(token, *, check_revoked=False):
+        if token == "verified-firebase-token":
+            if check_revoked:
+                raise ValueError("Firebase identity no longer exists")
+            return identity
+        return {**identity, "uid": "new-firebase-user"}
+
+    monkeypatch.setattr("app.api.deps.verify_firebase_id_token", verify_provider_status)
+    assert test_client.get(delete_url, headers=headers).status_code == 401
+    new = test_client.get(delete_url, headers={"Authorization": "Bearer new-firebase-token"})
+    assert new.status_code == 200
+    assert new.json()["email"] == email
+    assert new.json()["id"] != initial.json()["id"]
 

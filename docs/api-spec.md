@@ -61,6 +61,12 @@ Retrieves authenticated user profile and list of accessible workspaces. Automati
   }
   ```
 
+### `DELETE /api/v1/auth/me`
+
+Permanently closes the signed-in account and deletes its research history and owned workspaces. Uploaded files and indexes are queued for erasure. Workspaces owned by other accounts remain available to their members.
+
+Send a freshly reauthenticated Firebase bearer token with an empty JSON object. For a password-based Citenza account, send the Citenza bearer token and a JSON object containing the current `password`. The response contains `cleanup_pending` for file cleanup and `identity_pending` for a Firebase identity deletion that will be retried. Once identity cleanup completes, the same email can register a fresh account.
+
 ### `POST /api/v1/workspaces`
 Creates a new private workspace.
 - **Auth:** Bearer Token

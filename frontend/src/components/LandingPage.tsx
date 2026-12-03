@@ -11,7 +11,7 @@ interface LandingPageProps {
 }
 
 export function LandingPage({ onStartGuest, onOpenAuth }: LandingPageProps) {
-  const { startGuestSession, isLoading: isAuthLoading, guestNotice } = useAuth();
+  const { startGuestSession, isLoading: isAuthLoading, guestNotice, accountDeletionNotice } = useAuth();
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [isStartingGuest, setIsStartingGuest] = useState(false);
@@ -70,7 +70,9 @@ export function LandingPage({ onStartGuest, onOpenAuth }: LandingPageProps) {
               <button type="button" className="button button-outlined" onClick={() => handleOpenAuth('signup')}>Create an account</button>
             </div>
             <p className="landing-note"><Icon name="lock" size={15} /> Temporary guest access with upload and query limits.</p>
-            {guestNotice && <p role="status" className="landing-note">{guestNotice}</p>}
+            {(guestNotice || accountDeletionNotice) && (
+              <p role="status" className="landing-note">{guestNotice || accountDeletionNotice}</p>
+            )}
             {guestError && <p role="alert" className="inline-error">{guestError}</p>}
           </div>
           <aside className="getting-started" aria-label="First research workflow">

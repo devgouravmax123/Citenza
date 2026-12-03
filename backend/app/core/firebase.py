@@ -47,6 +47,9 @@ def get_firebase_app():
     service_account_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
     credentials_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
     project_id = os.getenv("FIREBASE_PROJECT_ID")
+    options = {"httpTimeout": 10}
+    if project_id:
+        options["projectId"] = project_id
 
     cred = None
     if service_account_json:
@@ -66,15 +69,15 @@ def get_firebase_app():
             raise
     elif project_id:
         logger.info(f"Initializing Firebase Admin SDK with project ID: {project_id}")
-        _firebase_app = firebase_admin.initialize_app(options={"projectId": project_id})
+        _firebase_app = firebase_admin.initialize_app(options=options)
         return _firebase_app
 
     if cred:
-        _firebase_app = firebase_admin.initialize_app(cred)
+        _firebase_app = firebase_admin.initialize_app(cred, options=options)
     else:
         # Default initialization (e.g. metadata service in cloud or fallback)
         try:
-            _firebase_app = firebase_admin.initialize_app()
+            _firebase_app = firebase_admin.initialize_app(options=options)
         except Exception as e:
             logger.warning(f"Could not initialize default Firebase app: {e}")
             _firebase_app = None
@@ -94,7 +97,7 @@ def reset_firebase_verifier_override() -> None:
     _verifier_override = None
 
 
-def verify_firebase_id_token(id_token: str) -> Dict[str, Any]:
+def verify_firebase_id_token(id_token: str, *, check_revoked: bool = False) -> Dict[str, Any]:
     """
     Verifies a Firebase ID token and returns decoded claims.
     Validates issuer, audience, signature, and expiration via Firebase Admin SDK.
@@ -110,12 +113,26 @@ def verify_firebase_id_token(id_token: str) -> Dict[str, Any]:
     from firebase_admin import auth
 
     # verify_id_token validates issuer, audience (projectId), signature, and expiration
-    decoded = auth.verify_id_token(id_token, check_revoked=False)
+    decoded = auth.verify_id_token(id_token, app=app, check_revoked=check_revoked)
     return {
         "uid": decoded["uid"],
         "email": (decoded.get("email") or "").strip().lower(),
         "email_verified": bool(decoded.get("email_verified", False)),
         "name": decoded.get("name"),
         "firebase": decoded.get("firebase", {}),
+        "auth_time": decoded.get("auth_time"),
     }
+
+
+def delete_firebase_identity(uid: str) -> None:
+    """Delete the precise Firebase identity, including its ability to sign in."""
+    from firebase_admin import auth
+
+    app = get_firebase_app()
+    if app is None:
+        raise RuntimeError("Firebase Admin is unavailable.")
+    try:
+        auth.delete_user(uid, app=app)
+    except auth.UserNotFoundError:
+        pass
 

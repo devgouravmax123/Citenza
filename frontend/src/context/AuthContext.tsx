@@ -5,6 +5,7 @@ import {
   authLogin,
   authSignup,
   authLogout,
+  authDeleteAccount,
   authGetMe,
   authLinkLegacy,
   initiateGuestSession,
@@ -20,6 +21,7 @@ import {
   firebaseSendPasswordReset,
   firebaseSignOutUser,
   firebaseGetIdToken,
+  firebaseReauthenticate,
   onAuthStateSubscription,
 } from '../api/firebase';
 
@@ -36,6 +38,8 @@ interface AuthContextValue {
   login: (credentials: LoginCredentials) => Promise<void>;
   signup: (credentials: SignupCredentials) => Promise<void>;
   logout: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
+  accountDeletionNotice: string | null;
   refreshUser: () => Promise<void>;
 
   // Firebase Email Verification & Recovery (Milestone 18)
@@ -66,6 +70,8 @@ const defaultAuthValue: AuthContextValue = {
   login: async () => {},
   signup: async () => {},
   logout: async () => {},
+  deleteAccount: async () => {},
+  accountDeletionNotice: null,
   refreshUser: async () => {},
 
   isEmailVerified: false,
@@ -107,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
   const [guestSession, setGuestSession] = useState<GuestSessionStatusResponse | null>(null);
   const [guestNotice, setGuestNotice] = useState<string | null>(null);
+  const [accountDeletionNotice, setAccountDeletionNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Email verification state
@@ -284,6 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [guestToken, guestSession]);
 
   const login = async (credentials: LoginCredentials) => {
+    setAccountDeletionNotice(null);
     if (isFirebaseClientConfigured()) {
       const fbUser = await firebaseSignInUser(credentials.email, credentials.password);
       if (!fbUser.emailVerified) {
@@ -331,6 +339,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signup = async (credentials: SignupCredentials) => {
+    setAccountDeletionNotice(null);
     if (isFirebaseClientConfigured()) {
       await firebaseRegisterUser(
         credentials.email,
@@ -410,12 +419,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {}
   };
 
-  const logout = async () => {
-    if (isFirebaseClientConfigured()) {
-      await firebaseSignOutUser();
-    } else if (token) {
-      await authLogout(token);
-    }
+  const clearRegisteredSession = () => {
     setToken(null);
     setUser(null);
     setIsVerificationPending(false);
@@ -425,6 +429,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem(TOKEN_STORAGE_KEY);
       localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
     } catch {}
+  };
+
+  const logout = async () => {
+    if (isFirebaseClientConfigured()) {
+      await firebaseSignOutUser();
+    } else if (token) {
+      await authLogout(token);
+    }
+    clearRegisteredSession();
+  };
+
+  const deleteAccount = async (password: string) => {
+    if (!user || !token) throw new Error('Sign in again to delete your account.');
+    const uid = user.firebase_uid;
+    const deletionToken = uid ? await firebaseReauthenticate(uid, password) : token;
+    const result = await authDeleteAccount(deletionToken, uid ? undefined : password);
+    if (uid) await firebaseSignOutUser().catch(() => undefined);
+    clearRegisteredSession();
+    setAccountDeletionNotice(result.identity_pending
+      ? 'Your account is closed. Sign-in cleanup is in progress. You can create a new account with the same email when it finishes.'
+      : result.cleanup_pending
+        ? 'Your account was deleted. File cleanup will finish in the background.'
+        : 'Your account was deleted.');
   };
 
   const refreshUser = async () => {
@@ -512,6 +539,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         signup,
         logout,
+        deleteAccount,
+        accountDeletionNotice,
         refreshUser,
 
         isEmailVerified: !!user?.email_verified,

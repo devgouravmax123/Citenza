@@ -163,6 +163,22 @@ export async function authLogout(token: string): Promise<void> {
   }
 }
 
+export async function authDeleteAccount(token: string, password?: string): Promise<{
+  cleanup_pending: boolean;
+  identity_pending: boolean;
+}> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+    method: 'DELETE',
+    headers: buildHeaders(token, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ password }),
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response, 'Could not delete your account.');
+  }
+  return response.json();
+}
+
 export async function authGetMe(token: string): Promise<User> {
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
     method: 'GET',

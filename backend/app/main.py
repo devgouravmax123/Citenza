@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -9,7 +11,9 @@ from secrets import compare_digest
 
 from app.core.config import Settings, get_settings
 from app.core.document_formats import FORMATS
+from app.core.firebase import is_firebase_configured
 from app.retrieval.snapshot_store import SnapshotIntegrityError
+from app.services.account_deletion import run_identity_cleanup
 
 # Configure the 'app' logger hierarchy to emit INFO-level messages without altering third-party loggers
 app_logger = logging.getLogger("app")
@@ -30,10 +34,26 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 settings.validate_api_runtime()
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if not (settings.is_database_enabled and is_firebase_configured()):
+        yield
+        return
+    cleanup_task = asyncio.create_task(run_identity_cleanup(settings))
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleanup_task
+
+
 app = FastAPI(
     title="Citenza API",
     description="Private document research API. [Corresponding source and licenses](/source-code).",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 

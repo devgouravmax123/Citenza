@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { keepDialogFocus } from './dialogKeyboard';
 import { ThemePreferenceField } from './ThemeToggle';
+import { DeleteAccountSection } from './DeleteAccountSection';
 
 interface SessionSettingsViewProps {
   onOpenAuthModal?: (mode: 'login' | 'signup') => void;
@@ -114,6 +115,7 @@ export function SessionSettingsView({
           <p className="form-note">Your workspace data stays available when you sign back in.</p>
           <button type="button" className="button button-outlined" onClick={() => logout()}>Sign out</button>
         </div>
+        <DeleteAccountSection onDeleted={onSessionEnded} />
       </div>
     );
   }

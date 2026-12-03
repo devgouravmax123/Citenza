@@ -326,6 +326,9 @@ button.source-number:hover { border-color: var(--accent); }
 .account-details dt { color: var(--muted); font-size: 13px; }
 .account-details dd { margin: 3px 0 0; overflow-wrap: anywhere; font-size: 15px; }
 .account-signout { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.account-deletion { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 20px; }
+.button.account-delete-button { color: var(--danger); border-color: var(--danger); }
+.button.account-delete-button:not(:disabled):hover { background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
 .library-view, .history-view, .workspace-settings-view { display: grid; gap: 18px; }
 .view-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding-block: 12px 10px; }
 .view-heading .button, .library-toolbar .button, .history-item-actions .button { min-height: 40px; }

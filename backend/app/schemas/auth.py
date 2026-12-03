@@ -65,6 +65,17 @@ class LinkLegacyAccountRequest(BaseModel):
     password: str = Field(..., description="Previous password for the legacy account")
 
 
+class AccountDeletionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password: Optional[str] = Field(None, min_length=1, max_length=128)
+
+
+class AccountDeletionResponse(BaseModel):
+    cleanup_pending: bool
+    identity_pending: bool
+
+
 class TokenResponse(BaseModel):
     """Bearer token response payload."""
     access_token: str

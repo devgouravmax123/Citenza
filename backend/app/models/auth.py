@@ -14,6 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     CheckConstraint,
     Index,
+    func,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import (
@@ -59,6 +60,16 @@ class UserModel(Base):
 
     __table_args__ = (
         Index("uq_users_email_lower", "email", unique=True),
+    )
+
+
+class FirebaseAccountDeletionModel(Base):
+    """Pending Firebase identity removal. The row is erased after completion."""
+    __tablename__ = "firebase_account_deletions"
+
+    firebase_uid: Mapped[str] = mapped_column(String(128), primary_key=True)
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
     )
 
 

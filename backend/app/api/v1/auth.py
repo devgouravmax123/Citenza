@@ -3,20 +3,25 @@ Authentication REST API endpoints for user registration, login, logout, and iden
 Path prefix: /api/v1/auth
 """
 import logging
+from time import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Security, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy import func
 
 from app.core.config import Settings, get_settings
 from app.core.auth import hash_password, verify_password, create_access_token
 from app.core.firebase import verify_firebase_id_token
 from app.api.deps import get_db_session, get_current_user
-from app.models.auth import UserModel
+from app.models.auth import FirebaseAccountDeletionModel, UserModel
+from app.services.account_deletion import erase_account, finish_firebase_deletion, identity_cleanup_requested
+from app.services.ingestion_dispatch import notify_ingestion
 from app.schemas.auth import (
+    AccountDeletionRequest,
+    AccountDeletionResponse,
     UserSignupRequest,
     UserLoginRequest,
     UserResponse,
@@ -167,6 +172,57 @@ def get_me(
     return UserResponse.model_validate(current_user)
 
 
+@router.delete(
+    "/me",
+    response_model=AccountDeletionResponse,
+    summary="Permanently delete the signed-in account and its owned workspace data",
+)
+def delete_me(
+    payload: AccountDeletionRequest,
+    current_user: UserModel = Depends(get_current_user),
+    credentials: Optional[HTTPAuthorizationCredentials] = Security(http_bearer_scheme),
+    db: Session = Depends(get_db_session),
+) -> AccountDeletionResponse:
+    user = db.get(UserModel, current_user.id, populate_existing=True, with_for_update=True)
+    if user is None or not user.is_active or credentials is None:
+        raise HTTPException(status_code=401, detail="Sign in again to delete your account.")
+
+    firebase_uid = user.firebase_uid
+    if firebase_uid is not None:
+        try:
+            identity = verify_firebase_id_token(credentials.credentials.strip(), check_revoked=True)
+        except Exception as exc:
+            raise HTTPException(status_code=401, detail="Confirm your password to delete your account.") from exc
+        auth_time = identity.get("auth_time")
+        if identity.get("uid") != firebase_uid or not isinstance(auth_time, (int, float)) or not (
+            -30 <= time() - auth_time <= 300
+        ):
+            raise HTTPException(status_code=401, detail="Confirm your password to delete your account.")
+    elif not payload.password or not verify_password(payload.password, user.hashed_password):
+        raise HTTPException(status_code=401, detail="Incorrect password. Try again.")
+
+    try:
+        cleanup_pending = erase_account(db, user)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Account deletion could not be committed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Could not delete your account. Try again.") from exc
+
+    if cleanup_pending:
+        notify_ingestion()
+    identity_pending = False
+    if firebase_uid is not None:
+        try:
+            identity_pending = not finish_firebase_deletion(db, firebase_uid)
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.warning("Firebase deletion receipt remains pending (%s)", type(exc).__name__)
+            identity_pending = True
+        if identity_pending:
+            identity_cleanup_requested.set()
+    return AccountDeletionResponse(cleanup_pending=cleanup_pending, identity_pending=identity_pending)
+
+
 @router.post(
     "/link-legacy",
     response_model=UserResponse,
@@ -195,7 +251,7 @@ def link_legacy_account(
 
     token = credentials.credentials.strip()
     try:
-        decoded = verify_firebase_id_token(token)
+        decoded = verify_firebase_id_token(token, check_revoked=True)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -210,6 +266,8 @@ def link_legacy_account(
         )
 
     firebase_uid = decoded["uid"]
+    if db.get(FirebaseAccountDeletionModel, firebase_uid) is not None:
+        raise HTTPException(status_code=401, detail="This account has been deleted.")
     email = (decoded.get("email") or "").strip().lower()
 
     if not email:

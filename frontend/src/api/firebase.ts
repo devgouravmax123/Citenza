@@ -8,6 +8,8 @@ import {
   getAuth,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
   sendEmailVerification,
   sendPasswordResetEmail,
   signOut,
@@ -116,6 +118,24 @@ export async function firebaseSignInUser(
 
   const credential = await signInWithEmailAndPassword(auth, email, password);
   return credential.user;
+}
+
+export async function firebaseReauthenticate(uid: string, password: string): Promise<string> {
+  const user = getFirebaseAuth()?.currentUser;
+  if (!user?.email || user.uid !== uid) {
+    throw new Error('Sign in again to delete your account.');
+  }
+  const credential = EmailAuthProvider.credential(user.email, password);
+  try {
+    await reauthenticateWithCredential(user, credential);
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
+      throw new Error('Incorrect password. Try again.');
+    }
+    throw new Error('Could not verify your password. Try again.');
+  }
+  return user.getIdToken(true);
 }
 
 /**
