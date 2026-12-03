@@ -56,6 +56,7 @@ from app.storage import (
     LocalStorageAdapter,
     get_storage_adapter,
     StorageFileNotFoundError,
+    StorageLimitExceededError,
     StorageError,
 )
 from app.persistence.interfaces import (
@@ -384,7 +385,7 @@ class IngestionOrchestrator:
 
                         sha256 = compute_sha256(resolved_file)
                         shutil.copyfile(resolved_file, downloaded_file)
-                except ValueError as exc:
+                except (ValueError, StorageLimitExceededError) as exc:
                     raise NonRetryableIngestionError(str(exc)) from exc
                 except StorageFileNotFoundError as e:
                     raise NonRetryableIngestionError(f"Uploaded source file not found or inaccessible: {source_url}") from e

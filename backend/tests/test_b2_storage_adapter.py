@@ -34,6 +34,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.config import Settings
 from app.storage import (
+    StorageLimitExceededError,
     BaseStorageAdapter,
     S3StorageAdapter,
     get_storage_adapter,
@@ -337,7 +338,7 @@ def test_b2_configuration_accepts_matching_region():
 # 3. Object Upload, Download, Metadata, and Deletion
 # =============================================================================
 
-def test_b2_normal_storage_crud_operations():
+def test_b2_normal_storage_crud_operations(monkeypatch):
     """Verifies upload_stream, materialize_to_local, metadata, exists, and delete on B2 adapter."""
     client = MockB2S3Client()
     adapter = S3StorageAdapter(
@@ -371,10 +372,20 @@ def test_b2_normal_storage_crud_operations():
     assert meta.byte_count == len(pdf_bytes)
     assert meta.sha256 == res.sha256
 
-    # 3. Materialize to local
-    with adapter.materialize_to_local(res.source_uri) as local_p:
-        assert local_p.is_file()
-        assert local_p.read_bytes() == pdf_bytes
+    # 3. Materialize with GET even when HEAD and managed downloads are unavailable.
+    def reject_head(*args, **kwargs):
+        raise client._client_error("AccessDenied", "Forbidden", "HeadObject", 403)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(client, "head_object", reject_head)
+        patch.setattr(client, "download_file", reject_head)
+        with adapter.materialize_to_local(res.source_uri) as local_p:
+            assert local_p.is_file()
+            assert local_p.read_bytes() == pdf_bytes
+        patch.setattr(adapter, "max_upload_bytes", len(pdf_bytes) - 1)
+        with pytest.raises(StorageLimitExceededError):
+            with adapter.materialize_to_local(res.source_uri):
+                pytest.fail("Oversized source was materialized")
     assert not local_p.exists()  # cleanup guaranteed
 
     # 4. Safe delete

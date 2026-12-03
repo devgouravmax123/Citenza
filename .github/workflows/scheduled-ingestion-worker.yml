@@ -2,7 +2,7 @@ name: Scheduled Ingestion Worker and Guest Sweeper
 
 on:
   schedule:
-    - cron: '17 */4 * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       prepare_model:
@@ -45,23 +45,10 @@ jobs:
           cache: ${{ github.event_name == 'schedule' && 'pip' || '' }}
           cache-dependency-path: backend/requirements-api.lock
       # Upload dispatches already signal due work. Only the scheduled recovery
-      # run needs to sweep guests and probe the queue before restoring ML caches.
+      # run needs to probe the queue before restoring ML caches.
       - name: Install lean dependencies
         if: github.event_name == 'schedule'
         run: python -m pip install --require-hashes -r backend/requirements-api.lock
-      - name: Revoke expired guests and resume guest cleanup
-        if: github.event_name == 'schedule'
-        env:
-          DEPLOYMENT_PROFILE: guest-sweeper
-          DATABASE_URL: ${{ secrets.SWEEPER_DATABASE_URL }}
-        run: |
-          test -n "$DATABASE_URL" || { echo '::error::SWEEPER_DATABASE_URL is required'; exit 1; }
-          result=0
-          timeout --kill-after=5s 40s python -m app.services.guest_service --batch-limit 25 >/dev/null 2>&1 || result=$?
-          if [ "$result" -ne 0 ]; then
-            echo "::error::Guest sweeper failed (exit $result)."
-            exit "$result"
-          fi
       - name: Check due work with the worker identity
         if: github.event_name == 'schedule'
         id: queue
@@ -151,13 +138,22 @@ jobs:
             exit "$result"
           fi
       - name: Sweep expired guests after the upload batch
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (steps.consume.outcome == 'success' || steps.consume.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.queue.outcome == 'success' || steps.queue.outcome == 'failure' || steps.consume.outcome == 'success' || steps.consume.outcome == 'failure') }}
         env:
           DEPLOYMENT_PROFILE: guest-sweeper
           DATABASE_URL: ${{ secrets.SWEEPER_DATABASE_URL }}
         run: |
           test -n "$DATABASE_URL" || { echo '::error::SWEEPER_DATABASE_URL is required'; exit 1; }
-          timeout --kill-after=5s 40s "$RUNNER_TEMP/ingestion-venv/bin/python" -m app.services.guest_service --batch-limit 25 >/dev/null 2>&1
+          sweeper_python=python
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            sweeper_python="$RUNNER_TEMP/ingestion-venv/bin/python"
+          fi
+          result=0
+          timeout --kill-after=5s 40s "$sweeper_python" -m app.services.guest_service --batch-limit 25 >/dev/null 2>&1 || result=$?
+          if [ "$result" -ne 0 ]; then
+            echo "::error::Guest sweeper failed (exit $result)."
+            exit "$result"
+          fi
       - name: Save installed worker dependencies
         uses: actions/cache/save@v4
         if: ${{ !cancelled() && steps.worker-deps-install.outcome == 'success' }}

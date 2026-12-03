@@ -144,7 +144,7 @@ def test_scheduled_workflow_is_bounded_and_uses_separate_credentials():
     import yaml
 
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/scheduled-ingestion-worker.yml").read_text()
-    assert "17 */4 * * *" in workflow
+    assert "17 * * * *" in workflow
     assert "inputs.prepare_model && 16 || 9" in workflow
     assert "actions/cache/save@v4" in workflow
     assert "cache-dependency-path: backend/requirements-api.lock" in workflow
@@ -154,7 +154,6 @@ def test_scheduled_workflow_is_bounded_and_uses_separate_credentials():
     assert '"$RUNNER_TEMP/ingestion-venv/bin/python" -m pip install --no-cache-dir --require-hashes' in workflow
     assert '"$RUNNER_TEMP/ingestion-venv/bin/python" -m app.ingestion.worker' in workflow
     assert "hashFiles('backend/requirements-worker.lock')" in workflow
-    assert workflow.index("Revoke expired guests") < workflow.index("Process one bounded batch")
     assert workflow.index("Process one bounded batch") < workflow.index("Save installed worker dependencies")
     assert workflow.index("Process one bounded batch") < workflow.index("Save the pinned model cache")
     assert "ENABLE_SCHEDULED_WORKER" in workflow
@@ -166,8 +165,7 @@ def test_scheduled_workflow_is_bounded_and_uses_separate_credentials():
 
     steps = yaml.safe_load(workflow)["jobs"]["consume"]["steps"]
     named_steps = {step["name"]: step for step in steps if "name" in step}
-    for name in ("Install lean dependencies", "Revoke expired guests and resume guest cleanup",
-                 "Check due work with the worker identity"):
+    for name in ("Install lean dependencies", "Check due work with the worker identity"):
         assert named_steps[name]["if"] == "github.event_name == 'schedule'"
     batch = named_steps["Process one bounded batch"]
     assert "github.event_name == 'workflow_dispatch'" in batch["if"]
@@ -175,4 +173,5 @@ def test_scheduled_workflow_is_bounded_and_uses_separate_credentials():
     sweep = named_steps["Sweep expired guests after the upload batch"]
     assert steps.index(batch) < steps.index(sweep)
     assert "steps.consume.outcome" in sweep["if"]
+    assert "steps.queue.outcome" in sweep["if"]
     assert sweep["env"]["DATABASE_URL"] == "${{ secrets.SWEEPER_DATABASE_URL }}"

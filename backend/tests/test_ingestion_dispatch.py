@@ -16,7 +16,8 @@ from app.services.ingestion_dispatch import dispatch_worker
         ([(45, "in_progress")], False, False),
         ([(45, "queued")], True, False),
         ([(5, "completed")], True, False),
-        ([(600, "completed")] * 8, True, False),
+        ([(600, "completed")] * 8, True, True),
+        ([(600, "completed")] * 8, False, True),
         ([(7200, "completed")] * 48, True, False),
     ],
 )

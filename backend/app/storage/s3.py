@@ -295,20 +295,21 @@ class S3StorageAdapter(BaseStorageAdapter):
         and yields its Path. Guarantees temporary file removal upon context exit.
         Raises StorageFileNotFoundError if the object is missing.
         """
-        key = self.resolve_key(source_uri)
         temp_file = tempfile.NamedTemporaryFile(prefix="s3_mat_", suffix=".pdf", delete=False)
         temp_path = Path(temp_file.name)
         temp_file.close()
 
         try:
             try:
-                self.client.download_file(self.bucket_name, key, str(temp_path))
-            except ClientError as e:
-                code = e.response.get("Error", {}).get("Code", "")
-                if code in ("NoSuchKey", "404", "NoSuchBucket"):
-                    raise StorageFileNotFoundError(f"Storage object not found: {source_uri}") from e
-                raise StorageError(f"S3 error downloading {source_uri}: {e}") from e
-            except Exception as e:
+                # A direct GET avoids the transfer manager's preliminary HEAD request.
+                with self.open_stream(source_uri) as source, temp_path.open("wb") as destination:
+                    bytes_written = 0
+                    while chunk := source.read(65536):
+                        bytes_written += len(chunk)
+                        if bytes_written > self.max_upload_bytes:
+                            raise StorageLimitExceededError("Uploaded source file exceeds the maximum size limit.")
+                        destination.write(chunk)
+            except (BotoCoreError, OSError) as e:
                 raise StorageError(f"Error downloading {source_uri}: {e}") from e
 
             yield temp_path

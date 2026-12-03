@@ -13,7 +13,6 @@ logger = logging.getLogger(__name__)
 _WORKFLOW = "scheduled-ingestion-worker.yml"
 _GITHUB = "https://api.github.com"
 _WAITING = {"requested", "queued", "pending", "waiting"}
-_HOURLY_LIMIT = 8
 _DAILY_LIMIT = 48
 _lock = Lock()
 _last_check = float("-inf")
@@ -46,9 +45,7 @@ def dispatch_worker(client: httpx.Client, repository: str, now: datetime, *, all
         datetime.fromisoformat(run["created_at"])
         for run in runs if run["event"] == "workflow_dispatch"
     ]
-    if len(dispatches) >= _DAILY_LIMIT or sum(
-        at >= now - timedelta(hours=1) for at in dispatches
-    ) >= _HOURLY_LIMIT:
+    if len(dispatches) >= _DAILY_LIMIT:
         return False
     if dispatches and max(dispatches) >= now - timedelta(seconds=25):
         return False
