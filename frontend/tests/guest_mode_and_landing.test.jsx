@@ -214,8 +214,8 @@ test('3. SessionSettingsView: shows guest quotas, expiry and the cleanup action'
   const html = renderWithProviders(React.createElement(SessionSettingsView, {}));
 
   // Guest Mode Ephemeral notice
-  assert.match(html, /Temporary guest access/);
-  assert.match(html, /Guest Session &amp; Data Deletion/);
+  assert.match(html, /Guest session/);
+  assert.match(html, /Guest access is temporary/);
   assert.match(html, /Time remaining before access ends/);
 
   // Quotas meters

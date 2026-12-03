@@ -71,8 +71,7 @@ interface UploadItem {
   id: string;
   file: File;
   title: string;
-  state: 'waiting' | 'uploading' | 'queued' | 'duplicate' | 'failed';
-  documentId?: string;
+  state: 'waiting' | 'uploading' | 'failed';
   percent?: number;
   error?: string;
 }
@@ -122,7 +121,6 @@ export function CollectionsView({
   // Documents & Jobs State
   const [progressRefresh, setProgressRefresh] = useState(0);
   const [jobs, setJobs] = useState<CollectionIngestionJob[]>([]);
-  const [isJobsLoading, setIsJobsLoading] = useState(false);
   const [jobsError, setJobsError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const [retryNotice, setRetryNotice] = useState<{ message: string; error: boolean } | null>(null);
@@ -193,12 +191,24 @@ export function CollectionsView({
   const canUpload = isGuest ? true : (userRole === 'owner' || userRole === 'admin' || userRole === 'member');
   const canManage = isGuest ? true : (userRole === 'owner' || userRole === 'admin');
   const collectionDocuments = documents.filter(doc => doc.collection_id === selectedColId);
-  const selectedJobs = jobs.filter(job => job.collection_id === selectedColId);
-  const jobByDocument = new Map(selectedJobs.map(job => [job.document_id, job]));
+  const jobByDocument = new Map<string, CollectionIngestionJob>();
+  for (const job of jobs) {
+    if (job.collection_id !== selectedColId) continue;
+    const previous = jobByDocument.get(job.document_id);
+    if (!previous || job.created_at > previous.created_at) jobByDocument.set(job.document_id, job);
+  }
   const displayStatus = (doc: CollectionDocument) => {
     if (doc.is_published) return 'Ready';
-    const state = jobByDocument.get(doc.document_id || doc.id || '')?.status;
-    return state === 'failed' ? 'Failed' : state === 'processing' ? 'Processing' : state === 'cancelled' ? 'Canceled' : 'Queued';
+    const job = jobByDocument.get(doc.document_id || doc.id || '');
+    switch (job?.status) {
+      case 'failed': return 'Failed';
+      case 'processing': return 'Processing';
+      case 'completed': return 'Publishing';
+      case 'cancelled': return 'Canceled';
+      case 'duplicate': return 'Duplicate';
+      case 'queued': return (job.attempt_count ?? job.retry_count) > 0 ? 'Retry scheduled' : 'Queued';
+      default: return 'Queued';
+    }
   };
 
   async function retryIndexing(job: CollectionIngestionJob) {
@@ -226,13 +236,12 @@ export function CollectionsView({
     (!statusFilter || displayStatus(doc) === statusFilter))
     .sort((a, b) => documentSort === 'name' ? a.title.localeCompare(b.title) : (b.created_at || '').localeCompare(a.created_at || ''));
   const pendingUploads = uploadItems.filter(item => item.state === 'waiting' || item.state === 'failed');
-  const jobStatusCounts = Object.entries(selectedJobs.reduce<Record<string, number>>((counts, job) => {
-    const status = job.status === 'completed' ? 'published'
-      : job.status === 'queued' && job.retry_count > 0 ? 'scheduled to retry' : job.status;
+  const documentStatusCounts = Object.entries(collectionDocuments.reduce<Record<string, number>>((counts, doc) => {
+    const status = displayStatus(doc).toLowerCase();
     counts[status] = (counts[status] ?? 0) + 1;
     return counts;
   }, {})).sort(([a], [b]) => a.localeCompare(b));
-  const jobStatusSummary = jobStatusCounts.map(([status, count]) => `${count} ${status}`).join(', ');
+  const documentStatusSummary = documentStatusCounts.map(([status, count]) => `${count} ${status}`).join(', ');
 
   async function saveCollection(event: FormEvent) {
     event.preventDefault();
@@ -308,10 +317,7 @@ export function CollectionsView({
       if (requestInFlight || signal.aborted) return;
       requestInFlight = true;
       window.clearTimeout(timer);
-      if (initial) {
-        setIsJobsLoading(true);
-        setIsDocsLoading(true);
-      }
+      if (initial) setIsDocsLoading(true);
       try {
         let nextJobs: CollectionIngestionJob[];
         let nextDocs: CollectionDocument[];
@@ -352,7 +358,6 @@ export function CollectionsView({
       } finally {
         requestInFlight = false;
         if (!signal.aborted) {
-          setIsJobsLoading(false);
           setIsDocsLoading(false);
           const hidden = document.visibilityState === 'hidden';
           if (hasPending || (!isGuest && !hidden)) {
@@ -485,22 +490,19 @@ export function CollectionsView({
           const transfer = { signal: controller.signal, progress: (loaded: number, total: number) =>
             updateItem(item.id, { percent: Math.min(100, Math.round(100 * loaded / total)) }) };
           let alreadyPresent = false;
-          let documentId: string;
           if (isGuest && guestToken) {
             const res = await uploadGuestDocument(selectedColId, item.file, item.title, guestToken, transfer);
             alreadyPresent = res.message.startsWith('Identical document');
-            documentId = res.document_id;
           } else if (activeWorkspace && token) {
             const res = await uploadCollectionDocument(activeWorkspace.id, selectedColId, item.file, item.title,
               uploadItems.length === 1 ? uploadCircularNumber.trim() || undefined : undefined, token, transfer);
             alreadyPresent = res.is_duplicate_registration || res.status === 'duplicate';
-            documentId = res.document_id;
           } else {
             throw new Error('Choose an active workspace before uploading.');
           }
           if (alreadyPresent) duplicate++;
           else received++;
-          updateItem(item.id, { state: alreadyPresent ? 'duplicate' : 'queued', documentId, percent: undefined });
+          if (activeUpload.current === controller) setUploadItems(previous => previous.filter(value => value.id !== item.id));
         } catch (err) {
           if (!controller.signal.aborted) failed++;
           updateItem(item.id, { state: controller.signal.aborted ? 'waiting' : 'failed', percent: undefined,
@@ -760,9 +762,7 @@ export function CollectionsView({
 
                 {uploadItems.length > 0 && <ul className="upload-list">
                   {uploadItems.map(item => {
-                    const indexed = item.documentId && collectionDocuments.find(doc => (doc.document_id || doc.id) === item.documentId);
-                    const label = item.state === 'queued' && indexed ? displayStatus(indexed)
-                      : { waiting: 'Waiting', uploading: 'Uploading', queued: 'Queued', duplicate: 'Already uploaded', failed: 'Failed' }[item.state];
+                    const label = { waiting: 'Waiting', uploading: 'Uploading', failed: 'Failed' }[item.state];
                     return <li key={item.id}>
                     <div className="upload-item-heading"><span>{item.file.name}</span>
                       <strong>{label}</strong>
@@ -795,13 +795,13 @@ export function CollectionsView({
           ) : null}
 
           {/* Collection Documents Catalog */}
-          <section className="library-panel space-y-4">
+          <section className="library-panel space-y-4" aria-labelledby="collection-documents-heading">
             <div className="flex items-center justify-between">
-              <h2 className="library-section-title"><Icon name="source" size={17} /> Documents</h2>
+              <h2 id="collection-documents-heading" className="library-section-title"><Icon name="source" size={17} /> Documents</h2>
               <div className="flex items-center gap-2">
                 <span className="form-note">{collectionDocuments.length}</span>
-                <button type="button" className="icon-button" aria-label="Refresh documents and indexing activity" title="Refresh"
-                  onClick={handleRefresh} disabled={isJobsLoading || isDocsLoading}><Icon name="refresh" size={16} /></button>
+                <button type="button" className="icon-button" aria-label="Refresh documents" title="Refresh"
+                  onClick={handleRefresh} disabled={isDocsLoading}><Icon name="refresh" size={16} /></button>
               </div>
             </div>
             {collectionDocuments.length > 0 && <div className="document-filters">
@@ -813,7 +813,7 @@ export function CollectionsView({
                   .map(format => <option key={format} value={format}>{format.toUpperCase()}</option>)}
               </select></label>
               <label className="field-label">Status<select value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setDocumentLimit(40); }}>
-                <option value="">All statuses</option>{['Ready','Processing','Queued','Failed','Canceled'].map(value => <option key={value}>{value}</option>)}
+                <option value="">All statuses</option>{['Ready', 'Publishing', 'Processing', 'Queued', 'Retry scheduled', 'Failed', 'Canceled', 'Duplicate'].map(value => <option key={value}>{value}</option>)}
               </select></label>
               <label className="field-label">Sort<select value={documentSort} onChange={event => setDocumentSort(event.target.value)}>
                 <option value="recent">Newest first</option><option value="name">Name A–Z</option>
@@ -837,6 +837,9 @@ export function CollectionsView({
                 {docsError}
               </div>
             )}
+            <p className="sr-only" role="status" aria-atomic="true">{documentStatusSummary}</p>
+            {jobsError && <p role="alert" className="inline-error">{jobsError}</p>}
+            {retryNotice && <p role={retryNotice.error ? 'alert' : 'status'} className={retryNotice.error ? 'inline-error' : 'form-note'}>{retryNotice.message}</p>}
 
             {isDocsLoading ? (
               <div className="p-4 text-center text-xs text-slate-400 animate-pulse">
@@ -847,9 +850,12 @@ export function CollectionsView({
                 No documents uploaded yet in this collection.
               </div>
             ) : !filteredDocuments.length ? <p className="text-sm text-slate-400">No documents matching this filter.</p> : (
-              <div className="space-y-2">
+              <div className="document-list">
                 {filteredDocuments.slice(0, documentLimit).map((doc) => {
                   const docKey = doc.document_id || doc.id || doc.title;
+                  const job = jobByDocument.get(doc.document_id || doc.id || '');
+                  const status = displayStatus(doc);
+                  const retryJob = status === 'Failed' && !isGuest && canUpload && job?.can_retry ? job : null;
                   const formattedDate = doc.created_at
                     ? new Date(doc.created_at).toLocaleDateString(undefined, {
                         year: 'numeric',
@@ -865,51 +871,49 @@ export function CollectionsView({
                   return (
                     <div
                       key={docKey}
-                      className="document-row p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg flex items-center justify-between gap-3 text-xs"
+                      className="document-row"
                     >
                       <div className="min-w-0">
-                        <span className="font-semibold text-white">{doc.title}</span>
-                        <div className="text-[11px] text-slate-400 mt-1 flex flex-wrap items-center gap-x-2">
+                        <strong>{doc.title}</strong>
+                        <div className="document-meta">
                           <span>{(doc.format || 'pdf').toUpperCase()}</span>
                           {fileSize && <span>{fileSize}</span>}
                           {formattedDate && <span>{formattedDate}</span>}
+                          <span aria-hidden="true">·</span>
+                          <span className={status === 'Failed' ? 'document-status-failed' : undefined}>{status}</span>
                         </div>
+                        {status === 'Failed' && <p className="document-indexing-error">
+                          {job?.failure_message || 'Indexing failed. Check that the file opens and contains readable content.'}
+                        </p>}
+                        {retryJob && <button type="button" className="button button-outlined mt-2" disabled={!!retrying}
+                          onClick={() => void retryIndexing(retryJob)}>{retrying === retryJob.job_id ? 'Scheduling retry…' : 'Retry indexing'}</button>}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border ${
-                            doc.is_published
-                              ? 'bg-emerald-950/80 text-emerald-300 border-emerald-800/60'
-                              : 'bg-amber-950/80 text-amber-300 border-amber-800/60'
-                          }`}
+                      {!isGuest && <div className="document-actions">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadDoc(doc.document_id || doc.id || '', `${doc.title}.${doc.format || 'pdf'}`)}
+                          disabled={downloadingDocId === (doc.document_id || doc.id)}
+                          className="icon-button"
+                          title="Download original document"
+                          aria-label={`Download ${doc.title}`}
                         >
-                          {displayStatus(doc)}
-                        </span>
-                        {!isGuest && (
+                          {downloadingDocId === (doc.document_id || doc.id) ? '…' : <Icon name="download" size={16} />}
+                        </button>
+                        {(canManage || canUpload) && (
                           <button
-                            onClick={() => handleDownloadDoc(doc.document_id || doc.id || '', `${doc.title}.${doc.format || 'pdf'}`)}
-                            disabled={downloadingDocId === (doc.document_id || doc.id)}
-                            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded text-[11px] transition cursor-pointer border border-slate-700"
-                            title="Download original document"
-                            aria-label={`Download ${doc.title}`}
-                          >
-                            {downloadingDocId === (doc.document_id || doc.id) ? '…' : <Icon name="download" size={16} />}
-                          </button>
-                        )}
-                        {!isGuest && (canManage || canUpload) && (
-                          <button
+                            type="button"
                             onClick={() => {
                               setDocumentToDelete(doc);
                               setDeleteDocError(null);
                             }}
-                            className="px-2 py-1 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 hover:text-rose-100 rounded text-[11px] transition cursor-pointer border border-rose-800/60"
+                            className="icon-button document-delete"
                             title="Delete this document permanently"
                             aria-label={`Delete ${doc.title}`}
                           >
                             <Icon name="trash" size={16} />
                           </button>
                         )}
-                      </div>
+                      </div>}
                     </div>
                   );
                 })}
@@ -918,72 +922,6 @@ export function CollectionsView({
               </div>
             )}
           </section>
-          <div role="status" aria-atomic="true" className="sr-only">
-            {jobStatusSummary ? `Indexing activity. ${jobStatusSummary}.` : ''}
-          </div>
-          {jobsError && <p role="alert" className="inline-error">{jobsError}</p>}
-          <details className="library-panel indexing-details" key={selectedColId}>
-            <summary>
-              <span><Icon name="history" size={17} /> Indexing activity</span>
-              <span>{jobStatusSummary || 'No jobs yet'} <Icon name="down" size={15} /></span>
-            </summary>
-            <div className="space-y-3">
-              <p className="form-note">Progress updates automatically while this page is open.</p>
-              {retryNotice && <p role={retryNotice.error ? 'alert' : 'status'} className="text-xs text-slate-300">{retryNotice.message}</p>}
-
-              {isJobsLoading ? (
-                <div className="p-4 text-center text-xs text-slate-400 animate-pulse">
-                  Loading ingestion jobs...
-                </div>
-              ) : selectedJobs.length === 0 ? (
-                <div className="p-4 text-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-400">
-                  No ingestion jobs for this collection yet.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {selectedJobs.map((job) => {
-                    const statusColors: Record<string, string> = {
-                      queued: 'bg-amber-950/80 text-amber-300 border-amber-800/60',
-                      processing: 'bg-cyan-950/80 text-cyan-300 border-cyan-800/60',
-                      completed: 'bg-emerald-950/80 text-emerald-300 border-emerald-800/60',
-                      failed: 'bg-rose-950/80 text-rose-300 border-rose-800/60',
-                    };
-                    const canRetry = !isGuest && canUpload && job.can_retry;
-                    return (
-                      <div
-                        key={job.job_id || job.id || job.document_id}
-                        className="p-3 bg-slate-950/60 border border-slate-800/80 rounded-lg flex items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-slate-200 truncate font-medium">
-                            {collectionDocuments.find(doc => (doc.document_id || doc.id) === job.document_id)?.title || 'Uploaded document'}
-                          </p>
-                          <div className="text-[11px] text-slate-400 mt-0.5">
-                            {job.status === 'failed' && (
-                              <span className="text-rose-400 block text-[10px] mt-0.5">
-                                {job.failure_message || 'Indexing failed. Check that the document opens and contains readable content.'}
-                                {!canRetry && ' Upload a corrected or readable copy to try again.'}
-                              </span>
-                            )}
-                          </div>
-                          {canRetry && <button type="button" className="button button-outlined mt-2" disabled={!!retrying}
-                            onClick={() => void retryIndexing(job)}>{retrying === job.job_id ? 'Scheduling retry…' : 'Retry indexing'}</button>}
-                        </div>
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border shrink-0 ${
-                            statusColors[job.status] || 'bg-slate-800 text-slate-300 border-slate-700'
-                          }`}
-                        >
-                          {job.status === 'completed' ? 'Ready' : job.status === 'queued' && (job.attempt_count ?? job.retry_count) > 0 ? 'Retry scheduled'
-                            : { queued: 'Queued', processing: 'Processing', failed: 'Failed', cancelled: 'Canceled', duplicate: 'Duplicate' }[job.status]}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </details>
         </>
       ) : (isAuthenticated || isGuest) && (
         <div className="library-empty">

@@ -49,7 +49,7 @@ export function WorkspaceSelector({ onNavigate, onCreateWorkspace }: WorkspaceSe
         }}>
         <Icon name="folder" size={16} />
         <span className="workspace-trigger-name">{activeWorkspace?.name || 'Workspaces'}</span>
-        {activeWorkspace?.current_user_role && <span className="workspace-role workspace-role-label">{activeWorkspace.current_user_role}</span>}
+        {activeWorkspace?.current_user_role && <span className="workspace-role-label">{activeWorkspace.current_user_role}</span>}
         <Icon name="down" size={15} />
       </button>
 
@@ -63,7 +63,7 @@ export function WorkspaceSelector({ onNavigate, onCreateWorkspace }: WorkspaceSe
                 <button type="button" className="workspace-menu-item" aria-current={selected || undefined}
                   onClick={() => { closeMenu(); selectWorkspace(workspace.id); }}>
                   <span>{workspace.name}</span>
-                  <span className="workspace-choice-role">{workspace.current_user_role}</span>
+                  <span className="workspace-role-label workspace-choice-role">{workspace.current_user_role}</span>
                   {selected && <Icon name="check" size={16} />}
                 </button>
               </li>;

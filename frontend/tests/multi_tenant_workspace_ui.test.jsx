@@ -910,7 +910,8 @@ test('21. CollectionsView owns the upload and indexing actions from the workspac
   assert.match(selector, /onNavigate\('collections'\)/);
   assert.match(collections, /Upload documents/);
   assert.match(collections, /documentFormats.label.*10 MiB per file/);
-  assert.match(collections, /Indexing activity/);
+  assert.match(collections, /Retry indexing/);
+  assert.doesNotMatch(collections, /Indexing activity/);
   assert.match(collections, /downloadCollectionDocumentBlob/);
   assert.match(collections, /Search becomes available after indexing/);
 });

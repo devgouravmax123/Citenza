@@ -85,71 +85,34 @@ export function SessionSettingsView({
   // If user is a Registered User
   if (isAuthenticated && user) {
     return (
-      <div className="space-y-8 animate-fadeIn max-w-4xl mx-auto">
-        {/* Header */}
-        <section className="border-b border-slate-800/80 pb-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-950/80 border border-cyan-800/60 text-xs font-medium text-cyan-400 mb-2">
-            <span>👤</span>
-            <span>Account profile</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Account settings
-          </h1>
-          <p className="text-sm text-slate-300 mt-1">
-            Manage your personal profile, authenticated session tokens, and workspace association.
-          </p>
+      <div className="workspace-settings-view max-w-4xl mx-auto">
+        <header className="view-heading"><h1 className="page-heading">Account settings</h1></header>
+        <section className="library-panel space-y-4" aria-labelledby="account-profile-heading">
+          <h2 id="account-profile-heading" className="library-section-title">Profile</h2>
+          <dl className="account-details">
+            <div>
+              <dt>Name</dt>
+              <dd>{user.full_name || 'Not provided'}</dd>
+            </div>
+            <div>
+              <dt>Email</dt>
+              <dd>{user.email}</dd>
+            </div>
+            <div>
+              <dt>Account role</dt>
+              <dd className="capitalize">{user.role || 'Member'}</dd>
+            </div>
+            <div>
+              <dt>Account status</dt>
+              <dd>{user.is_active ? 'Active' : 'Inactive'}</dd>
+            </div>
+          </dl>
         </section>
 
-        <section className="answer-card settings-appearance"><ThemePreferenceField /></section>
-        {/* Account Details Card */}
-        <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            <div>
-              <label className="text-xs font-medium text-slate-400">Full Name</label>
-              <div className="mt-1 text-sm font-semibold text-white">
-                {user.full_name || 'Not provided'}
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-slate-400">Email Address</label>
-              <div className="mt-1 text-sm font-semibold text-white font-mono">
-                {user.email}
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-slate-400">Global Role</label>
-              <div className="mt-1">
-                <span className="px-2.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wider bg-cyan-950 text-cyan-400 border border-cyan-800/60">
-                  {user.role || 'Member'}
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-slate-400">Account Status</label>
-              <div className="mt-1 flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="text-sm text-emerald-400 font-medium">Active &amp; Persistent</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="pt-6 border-t border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-200">Sign Out</h3>
-              <p className="text-xs text-slate-400 mt-0.5">
-                End your authenticated browser session. All workspace data remains safely preserved.
-              </p>
-            </div>
-            <button
-              onClick={() => logout()}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-semibold rounded-lg transition border border-slate-700 cursor-pointer"
-            >
-              Sign Out
-            </button>
-          </div>
+        <section className="library-panel settings-appearance"><ThemePreferenceField /></section>
+        <div className="account-signout">
+          <p className="form-note">Your workspace data stays available when you sign back in.</p>
+          <button type="button" className="button button-outlined" onClick={() => logout()}>Sign out</button>
         </div>
       </div>
     );
@@ -175,19 +138,12 @@ export function SessionSettingsView({
   return (
     <div className="space-y-8 animate-fadeIn max-w-4xl mx-auto">
       {/* Header */}
-      <section className="border-b border-slate-800/80 pb-6">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-950/80 border border-amber-800/60 text-xs font-medium text-amber-400 mb-2">
-          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-          <span>Temporary guest access</span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-          Guest Session &amp; Data Deletion
-        </h1>
-        <p className="text-sm text-slate-300 mt-1 leading-relaxed">
-          You are currently using an isolated, ephemeral guest session. Your uploaded documents and queries
-          become inaccessible when the session expires or ends. Storage cleanup can continue afterward.
+      <header>
+        <h1 className="page-heading">Guest session</h1>
+        <p className="page-description">
+          Guest access is temporary. Documents and questions become inaccessible when the session ends. Storage cleanup can continue afterward.
         </p>
-      </section>
+      </header>
 
       <section className="answer-card settings-appearance"><ThemePreferenceField /></section>
       {/* Session Expiration & Timer Card */}
