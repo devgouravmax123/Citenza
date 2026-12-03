@@ -3,7 +3,14 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
-from app.core.document_formats import document_format, new_document_id, object_name, upload_format, uses_structured_parser
+from app.core.document_formats import (
+    document_format,
+    new_document_id,
+    object_name,
+    processing_failure,
+    upload_format,
+    uses_structured_parser,
+)
 from app.ingestion.structured_document import DocumentReadError
 from app.ingestion.structured_formats import read_office, read_plain
 from app.ingestion.structured_pdf import read_pdf
@@ -29,6 +36,15 @@ def test_storage_and_erasure_share_canonical_format(tmp_path):
     assert not uses_structured_parser(old) and object_name(old).endswith('.pdf')
     with pytest.raises(ValueError, match='Only PDF'):
         upload_format('fixture.txt', False)
+
+
+@pytest.mark.parametrize("structured", [True, False])
+def test_upload_reports_the_storage_cap_independently_of_the_document_format(structured):
+    document_id = new_document_id("pdf", structured=structured)
+    reason = "Cannot download file, download bandwidth or transaction (Class B) cap exceeded."
+    assert processing_failure(document_id, reason) == (
+        "Document storage reached its daily read limit. Try again after 00:00 UTC."
+    )
 
 
 def test_csv_associates_values_and_multiline_source_ranges(tmp_path):

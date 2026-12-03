@@ -54,6 +54,11 @@ def check_header(kind: str, header: bytes) -> None:
 
 
 def processing_failure(document_id: str, reason: str | None) -> str | None:
+    normalized_reason = (reason or "").casefold()
+    if "cap exceeded" in normalized_reason and (
+        "download bandwidth" in normalized_reason or "class b" in normalized_reason
+    ):
+        return "Document storage reached its daily read limit. Try again after 00:00 UTC."
     if not uses_structured_parser(document_id):
         return None
     if reason and re.fullmatch(r"Page [1-9]\d{0,2} (?:could not be read with OCR|requires OCR or exceeds the OCR page limit)\.", reason):
