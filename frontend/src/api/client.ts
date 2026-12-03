@@ -228,10 +228,11 @@ export async function createWorkspace(input: WorkspaceCreateInput, token: string
   return workspaceFromResponse(await response.json());
 }
 
-export async function fetchWorkspaceMembers(workspaceId: string, token: string): Promise<WorkspaceMember[]> {
+export async function fetchWorkspaceMembers(workspaceId: string, token: string, signal?: AbortSignal): Promise<WorkspaceMember[]> {
   const response = await fetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/members`, {
     method: 'GET',
     headers: buildHeaders(token),
+    signal,
   });
 
   if (!response.ok) {

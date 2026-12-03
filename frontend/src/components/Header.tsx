@@ -16,10 +16,11 @@ interface HeaderProps {
   onSelectTab?: (tab: NavTab) => void;
   onRetryHealth?: () => void;
   onNewResearch?: () => void;
+  onCreateWorkspace?: () => void;
 }
 
 export const Header = ({ apiStatus, selectedCollection, activeTab = 'dashboard', onSelectTab,
-  onRetryHealth, onNewResearch }: HeaderProps) => {
+  onRetryHealth, onNewResearch, onCreateWorkspace }: HeaderProps) => {
   const { isGuest, isAuthenticated } = useAuth();
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem('citenza-sidebar') === 'collapsed'; } catch { return false; }
@@ -91,7 +92,11 @@ export const Header = ({ apiStatus, selectedCollection, activeTab = 'dashboard',
       <div className="shell-controls">
         {apiStatus === 'checking' && <span role="status" className="shell-connection">Connecting…</span>}
         {apiStatus === 'disconnected' && <button type="button" className="button button-quiet shell-connection" onClick={onRetryHealth}>Reconnect</button>}
-        {!isGuest && isAuthenticated && <WorkspaceSelector />}
+        {!isGuest && isAuthenticated && <WorkspaceSelector onNavigate={tab => {
+          navigate(tab);
+          document.getElementById('main-content')?.focus({ preventScroll: true });
+          window.scrollTo(0, 0);
+        }} onCreateWorkspace={onCreateWorkspace} />}
         <ThemeToggle />
         <UserNav onNavigateToSession={() => navigate('session')} />
       </div>

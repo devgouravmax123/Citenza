@@ -116,19 +116,16 @@ test('4. QueryHistoryView: renders ledger header and persistent research notice'
 });
 
 // ----------------------------------------------------------------------------
-// Test 5: WorkspaceSettingsView renders workspace administration and RBAC role guide
+// Test 5: WorkspaceSettingsView gates workspace controls behind sign-in
 // ----------------------------------------------------------------------------
-test('5. WorkspaceSettingsView: renders RBAC guide and multi-tenant admin structure', () => {
+test('5. WorkspaceSettingsView: shows a sign-in prompt without management controls', () => {
   const html = renderWithProviders(
-    React.createElement(WorkspaceSettingsView, {})
+    React.createElement(WorkspaceSettingsView, { onOpenAuthModal: () => {}, onCreateWorkspace: () => {} })
   );
 
-  assert.match(html, /Workspace Settings &amp; RBAC Team Management/);
-  assert.match(html, /Role-Based Access Control \(RBAC\) Reference/);
-  assert.match(html, /Owner/);
-  assert.match(html, /Admin/);
-  assert.match(html, /Member/);
-  assert.match(html, /Viewer/);
+  assert.match(html, /<h1[^>]*>Workspace settings<\/h1>/);
+  assert.match(html, /<button[^>]*>Sign in<\/button>/);
+  assert.doesNotMatch(html, /New workspace|Add member|Workspace ID/);
 });
 
 // ----------------------------------------------------------------------------

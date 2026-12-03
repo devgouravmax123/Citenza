@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 import { AuthModal } from '../src/components/AuthModal.tsx';
 import { WorkspaceSelector } from '../src/components/WorkspaceSelector.tsx';
-import { WorkspaceManageModal } from '../src/components/WorkspaceManageModal.tsx';
+import { CreateWorkspaceDialog } from '../src/components/CreateWorkspaceDialog.tsx';
 import { QueryHistoryDrawer } from '../src/components/QueryHistoryDrawer.tsx';
 import {
   authGetMe,
@@ -490,15 +490,14 @@ test('12. QueryHistory API: fetchQueryHistory and fetchQueryHistoryDetail', asyn
 });
 
 // ----------------------------------------------------------------------------
-// Test 13: Role-based UI affordances do not replace backend authorization
+// Test 13: Workspace creation has one focused form
 // ----------------------------------------------------------------------------
-test('13. WorkspaceManageModal: displays collections and member management tabs', () => {
+test('13. CreateWorkspaceDialog: keeps the custom slug optional and shows one form', () => {
   const html = renderToStaticMarkup(
-    React.createElement(WorkspaceManageModal, { isOpen: true, onClose: () => {}, defaultTab: 'collections' })
+    React.createElement(CreateWorkspaceDialog, { onClose: () => {}, onCreated: () => {} })
   );
-  assert.match(html, /Private Collections in Workspace/);
-  assert.match(html, /Members/);
-  assert.match(html, /\+ New Workspace/);
+  assert.equal((html.match(/<form/g) || []).length, 1);
+  assert.match(html, /<details[^>]*><summary>Custom workspace slug<\/summary>/);
 });
 
 // ----------------------------------------------------------------------------
@@ -897,23 +896,20 @@ test('20. Ingestion API: upload, jobs list, documents list, and download blob', 
 });
 
 // ----------------------------------------------------------------------------
-// Test 21: WorkspaceManageModal Ingestion and Document Lifecycle UI
+// Test 21: Shared collection and document lifecycle UI
 // ----------------------------------------------------------------------------
-test('21. WorkspaceManageModal: Documents & Ingestion tab renders upload and pipeline inspection', async () => {
+test('21. CollectionsView owns the upload and indexing actions from the workspace shortcut', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
 
-  const modalSource = fs.readFileSync(path.resolve('src/components/WorkspaceManageModal.tsx'), 'utf-8');
-
-  // Verify Documents tab and controls
-  assert.match(modalSource, /Documents & Ingestion/, 'Renders Documents & Ingestion tab');
-  assert.match(modalSource, /Upload Document \(PDF\)/, 'Renders PDF upload heading');
-  assert.match(modalSource, /documentFormats.label.*10 MiB maximum on the free profile/, 'Displays supported formats and the hosted upload limit');
-  assert.match(modalSource, /Ingestion Pipeline Jobs/, 'Renders Ingestion Pipeline Jobs section');
-  assert.match(modalSource, /Collection Documents/, 'Renders Collection Documents section');
-  assert.match(modalSource, /renderJobStatusBadge/, 'Includes job status badge renderer');
-  assert.match(modalSource, /downloadCollectionDocumentBlob/, 'Includes authenticated PDF download capability');
-  assert.match(modalSource, /End-to-End Ingestion & Snapshot Indexing/, 'Explains automatic index snapshot generation');
+  const selector = fs.readFileSync(path.resolve('src/components/WorkspaceSelector.tsx'), 'utf-8');
+  const collections = fs.readFileSync(path.resolve('src/components/CollectionsView.tsx'), 'utf-8');
+  assert.match(selector, /onNavigate\('collections'\)/);
+  assert.match(collections, /Upload documents/);
+  assert.match(collections, /documentFormats.label.*10 MiB per file/);
+  assert.match(collections, /Indexing activity/);
+  assert.match(collections, /downloadCollectionDocumentBlob/);
+  assert.match(collections, /Search becomes available after indexing/);
 });
 
 // ----------------------------------------------------------------------------
@@ -960,39 +956,21 @@ test('22. QueryForm: shows a scoped recovery action when the private catalog fai
 });
 
 // ----------------------------------------------------------------------------
-// Test 23: WorkspaceManageModal & AuthModal Responsive Viewport & Overflow Safety
+// Test 23: Workspace creation and sign-in dialog accessibility
 // ----------------------------------------------------------------------------
-test('23. WorkspaceManageModal & AuthModal: named native dialogs with responsive viewport styles', () => {
-  const sampleWorkspace = {
-    id: 'ws-test-1',
-    name: 'Research Workspace',
-    slug: 'research-ws',
-    description: 'Workspace for document intelligence',
-    current_user_role: 'owner',
-    is_personal: false,
-    owner_user_id: 'u-1',
-  };
-
-  // Render WorkspaceManageModal opened directly to create_workspace
+test('23. CreateWorkspaceDialog & AuthModal: named native dialogs', () => {
   const wsModalHtml = renderToStaticMarkup(
-    React.createElement(WorkspaceManageModal, {
-      isOpen: true,
+    React.createElement(CreateWorkspaceDialog, {
       onClose: () => {},
-      activeWorkspace: sampleWorkspace,
-      token: 'mock-token',
-      defaultTab: 'create_workspace',
+      onCreated: () => {},
     })
   );
 
-  assert.match(wsModalHtml, /<dialog class="auth-dialog workspace-dialog"/);
-  assert.match(wsModalHtml, /aria-labelledby="workspace-modal-title"/, 'Has aria-labelledby');
-
-  // 5. Create Workspace form elements
-  assert.match(wsModalHtml, /Create New Workspace/, 'Renders Create New Workspace tab heading');
-  assert.match(wsModalHtml, /Workspace Name \*/, 'Renders Workspace Name label');
-  assert.match(wsModalHtml, /Slug \(URL identifier, optional\)/, 'Renders Slug label');
-  assert.match(wsModalHtml, /Description \(Optional\)/, 'Renders Description label');
-  assert.match(wsModalHtml, /Create Workspace/, 'Renders Create Workspace submit button');
+  assert.match(wsModalHtml, /<dialog class="auth-dialog"/);
+  assert.match(wsModalHtml, /aria-labelledby="create-workspace-title"/);
+  assert.match(wsModalHtml, /Workspace name/);
+  assert.match(wsModalHtml, /Slug \(optional\)/);
+  assert.match(wsModalHtml, /Create workspace/);
 
   // 6. AuthModal responsive viewport structure
   const authModalHtml = renderToStaticMarkup(

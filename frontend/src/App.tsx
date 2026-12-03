@@ -26,14 +26,14 @@ const QueryHistoryView = lazy(() => import('./components/QueryHistoryView').then
 const WorkspaceSettingsView = lazy(() => import('./components/WorkspaceSettingsView').then(module => ({ default: module.WorkspaceSettingsView })));
 const SessionSettingsView = lazy(() => import('./components/SessionSettingsView').then(module => ({ default: module.SessionSettingsView })));
 const AdvancedResearch = lazy(() => import('./components/AdvancedResearch'));
+const CreateWorkspaceDialog = lazy(() => import('./components/CreateWorkspaceDialog').then(module => ({ default: module.CreateWorkspaceDialog })));
 
-function AssistantMain() {
+function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActiveTab: (tab: NavTab) => void }) {
   const { token, isAuthenticated, isGuest, guestToken, refreshGuestStatus } = useAuth();
   const { activeWorkspaceId, workspaceCollections, isCollectionsLoading: isWsColsLoading,
     collectionsError: workspaceCollectionsError, refreshCollections } = useWorkspace();
 
-  // Active view tab
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [showCreateWorkspace, setShowCreateWorkspace] = useState(false);
 
   // Backend connection status
   const [apiStatus, setApiStatus] = useState<'checking' | 'connected' | 'disconnected'>('checking');
@@ -290,6 +290,7 @@ function AssistantMain() {
         }}
         onRetryHealth={checkHealth}
         onNewResearch={() => { clearResearch(); setShowAdvancedResearch(false); setActiveTab('research'); }}
+        onCreateWorkspace={() => setShowCreateWorkspace(true)}
       />
 
       {/* Main Container */}
@@ -399,7 +400,7 @@ function AssistantMain() {
 
         {/* Tab 5: Workspace Settings View (Registered Users Only) */}
         {activeTab === 'workspace' && !isGuest && (
-          <WorkspaceSettingsView onOpenAuthModal={handleOpenAuthModal} />
+          <WorkspaceSettingsView onOpenAuthModal={handleOpenAuthModal} onCreateWorkspace={() => setShowCreateWorkspace(true)} />
         )}
 
         {/* Tab 6: Session Settings / Account Settings View */}
@@ -415,6 +416,16 @@ function AssistantMain() {
         </Suspense>
       </main>
 
+      {isAuthenticated && showCreateWorkspace && (
+        <Suspense fallback={<p className="view-loading" role="status">Opening workspace form…</p>}>
+          <CreateWorkspaceDialog onClose={() => setShowCreateWorkspace(false)} onCreated={() => {
+            setShowCreateWorkspace(false);
+            setActiveTab('workspace');
+            window.scrollTo(0, 0);
+          }} />
+        </Suspense>
+      )}
+
       {/* Global Auth Modal */}
       <AuthModal
         isOpen={isAuthModalOpen}
@@ -427,8 +438,13 @@ function AssistantMain() {
 
 function PrivateSession() {
   const { user, guestSession } = useAuth();
+  return <SessionNavigation key={JSON.stringify([user?.id, guestSession?.session_id])} />;
+}
+
+function SessionNavigation() {
   const { activeWorkspaceId } = useWorkspace();
-  return <AssistantMain key={JSON.stringify([user?.id, guestSession?.session_id, activeWorkspaceId])} />;
+  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  return <AssistantMain key={activeWorkspaceId} activeTab={activeTab} setActiveTab={setActiveTab} />;
 }
 
 export default function App() {
