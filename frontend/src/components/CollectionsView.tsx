@@ -310,7 +310,8 @@ export function CollectionsView({
     const { signal } = controller;
     let timer: number | undefined;
     let hasPending = true;
-    let publicationChecks = 0;
+    let isIndexing = false;
+    let publicationPendingSince: number | null = null;
     let requestInFlight = false;
 
     async function loadProgress(initial: boolean) {
@@ -350,9 +351,11 @@ export function CollectionsView({
         const scopedJobs = nextJobs.filter(job => job.collection_id === selectedColId);
         const publicationPending = nextDocs.some(doc => doc.collection_id === selectedColId && !doc.is_published &&
           scopedJobs.some(job => job.document_id === (doc.document_id || doc.id) && job.status === 'completed'));
-        if (publicationPending) publicationChecks += 1;
-        hasPending = scopedJobs.some(job => job.status === 'queued' || job.status === 'processing') ||
-          (publicationPending && publicationChecks < 4);
+        const now = performance.now();
+        publicationPendingSince = publicationPending ? publicationPendingSince ?? now : null;
+        isIndexing = scopedJobs.some(job => job.status === 'processing') ||
+          (publicationPendingSince !== null && now - publicationPendingSince < 32_000);
+        hasPending = isIndexing || scopedJobs.some(job => job.status === 'queued');
       } catch (error) {
         if (!signal.aborted) setJobsError(error instanceof Error ? error.message : 'Could not check indexing progress.');
       } finally {
@@ -360,8 +363,8 @@ export function CollectionsView({
         if (!signal.aborted) {
           setIsDocsLoading(false);
           const hidden = document.visibilityState === 'hidden';
-          if (hasPending || (!isGuest && !hidden)) {
-            const interval = hasPending ? (hidden ? 28_000 : 8_000) : 20_000;
+          if (hasPending || (!hidden && (!isGuest || publicationPendingSince !== null))) {
+            const interval = hasPending ? (hidden ? 28_000 : isIndexing ? 3_000 : 5_000) : 20_000;
             timer = window.setTimeout(() => void loadProgress(false), interval);
           }
         }
@@ -374,7 +377,7 @@ export function CollectionsView({
     }
 
     void loadProgress(true);
-    if (!isGuest) document.addEventListener('visibilitychange', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
       controller.abort();
       window.clearTimeout(timer);

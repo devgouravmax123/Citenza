@@ -141,6 +141,8 @@ def test_render_public_fixture_is_not_discoverable_or_queryable(monkeypatch, reg
 
 def test_scheduled_workflow_is_bounded_and_uses_separate_credentials():
     from pathlib import Path
+    import yaml
+
     workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/scheduled-ingestion-worker.yml").read_text()
     assert "17 */4 * * *" in workflow
     assert "inputs.prepare_model && 16 || 9" in workflow
@@ -161,3 +163,16 @@ def test_scheduled_workflow_is_bounded_and_uses_separate_credentials():
     assert "secrets.DATABASE_URL" not in workflow
     assert "timeout --kill-after=10s 300s" in workflow
     assert "steps.queue.outputs.due == 'true'" in workflow
+
+    steps = yaml.safe_load(workflow)["jobs"]["consume"]["steps"]
+    named_steps = {step["name"]: step for step in steps if "name" in step}
+    for name in ("Install lean dependencies", "Revoke expired guests and resume guest cleanup",
+                 "Check due work with the worker identity"):
+        assert named_steps[name]["if"] == "github.event_name == 'schedule'"
+    batch = named_steps["Process one bounded batch"]
+    assert "github.event_name == 'workflow_dispatch'" in batch["if"]
+    assert "inputs.prepare_model != true" in batch["if"]
+    sweep = named_steps["Sweep expired guests after the upload batch"]
+    assert steps.index(batch) < steps.index(sweep)
+    assert "steps.consume.outcome" in sweep["if"]
+    assert sweep["env"]["DATABASE_URL"] == "${{ secrets.SWEEPER_DATABASE_URL }}"

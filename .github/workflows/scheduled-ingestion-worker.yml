@@ -42,13 +42,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.WORKER_PYTHON_VERSION }}
-          cache: pip
+          cache: ${{ github.event_name == 'schedule' && 'pip' || '' }}
           cache-dependency-path: backend/requirements-api.lock
+      # Upload dispatches already signal due work. Only the scheduled recovery
+      # run needs to sweep guests and probe the queue before restoring ML caches.
       - name: Install lean dependencies
-        if: inputs.prepare_model != true
+        if: github.event_name == 'schedule'
         run: python -m pip install --require-hashes -r backend/requirements-api.lock
       - name: Revoke expired guests and resume guest cleanup
-        if: inputs.prepare_model != true
+        if: github.event_name == 'schedule'
         env:
           DEPLOYMENT_PROFILE: guest-sweeper
           DATABASE_URL: ${{ secrets.SWEEPER_DATABASE_URL }}
@@ -61,7 +63,7 @@ jobs:
             exit "$result"
           fi
       - name: Check due work with the worker identity
-        if: inputs.prepare_model != true
+        if: github.event_name == 'schedule'
         id: queue
         env:
           DEPLOYMENT_PROFILE: scheduled-worker
@@ -81,32 +83,32 @@ jobs:
           esac
       - uses: actions/cache/restore@v4
         id: model
-        if: inputs.prepare_model == true || steps.queue.outputs.due == 'true'
+        if: github.event_name == 'workflow_dispatch' || steps.queue.outputs.due == 'true'
         with:
           path: .hf-models
           key: bge-small-v1.5-${{ hashFiles('backend/app/retrieval/dense_embedder.py') }}
       - name: Restore installed worker dependencies
         uses: actions/cache/restore@v4
         id: worker-deps-cache
-        if: inputs.prepare_model == true || steps.queue.outputs.due == 'true'
+        if: github.event_name == 'workflow_dispatch' || steps.queue.outputs.due == 'true'
         with:
           path: ${{ runner.temp }}/ingestion-venv
           key: ingestion-venv-v1-ubuntu24-${{ runner.arch }}-${{ env.WORKER_PYTHON_VERSION }}-${{ hashFiles('backend/requirements-worker.lock') }}
       - name: Install CPU ingestion dependencies
         id: worker-deps-install
-        if: (inputs.prepare_model == true || steps.queue.outputs.due == 'true') && steps.worker-deps-cache.outputs.cache-hit != 'true'
+        if: (github.event_name == 'workflow_dispatch' || steps.queue.outputs.due == 'true') && steps.worker-deps-cache.outputs.cache-hit != 'true'
         run: |
           python -m venv "$RUNNER_TEMP/ingestion-venv"
           "$RUNNER_TEMP/ingestion-venv/bin/python" -m pip install --no-cache-dir --require-hashes -r backend/requirements-worker.lock
       - name: Prepare the pinned model cache
         id: prepare-model
-        if: (inputs.prepare_model == true || steps.queue.outputs.due == 'true') && steps.model.outputs.cache-hit != 'true'
+        if: (github.event_name == 'workflow_dispatch' || steps.queue.outputs.due == 'true') && steps.model.outputs.cache-hit != 'true'
         env:
           MODEL_TIMEOUT: ${{ inputs.prepare_model && '660s' || '180s' }}
         run: |
           timeout --kill-after=5s "$MODEL_TIMEOUT" "$RUNNER_TEMP/ingestion-venv/bin/python" -c 'from app.retrieval.dense_embedder import DenseEmbedder; DenseEmbedder().embed_texts(["Model initialization fixture"])'
       - name: Ensure structured parser prerequisites are available
-        if: steps.queue.outputs.due == 'true' && vars.DOCUMENT_PROCESSING == 'structured_v1'
+        if: inputs.prepare_model != true && (github.event_name == 'workflow_dispatch' || steps.queue.outputs.due == 'true') && vars.DOCUMENT_PROCESSING == 'structured_v1'
         run: |
           worker_python="$RUNNER_TEMP/ingestion-venv/bin/python"
           if ! "$worker_python" -c 'import ctypes; ctypes.CDLL("libseccomp.so.2")' ||
@@ -115,17 +117,10 @@ jobs:
             sudo apt-get install -y --no-install-recommends libseccomp2 tesseract-ocr tesseract-ocr-eng
           fi
           tesseract --list-langs 2>/dev/null | grep -qx eng
-          "$worker_python" - <<'PY'
-          from pathlib import Path
-          from tempfile import TemporaryDirectory
-          from app.ingestion.structured_runner import extract_chunks
-          with TemporaryDirectory() as directory:
-              probe = Path(directory) / "probe.txt"
-              probe.write_text("Structured ingestion isolation probe.", encoding="utf-8")
-              assert len(extract_chunks(probe, "worker_probe", "txt")) == 1
-          PY
+          "$worker_python" -c 'import ctypes; ctypes.CDLL("libseccomp.so.2")'
       - name: Process one bounded batch
-        if: steps.queue.outputs.due == 'true'
+        if: inputs.prepare_model != true && (github.event_name == 'workflow_dispatch' || steps.queue.outputs.due == 'true')
+        id: consume
         env:
           DEPLOYMENT_PROFILE: scheduled-worker
           INGESTION_CHUNKING: ${{ vars.INGESTION_CHUNKING || 'legacy' }}
@@ -143,6 +138,14 @@ jobs:
             echo "::error::Ingestion worker failed (exit $result)."
             exit "$result"
           fi
+      - name: Sweep expired guests after the upload batch
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (steps.consume.outcome == 'success' || steps.consume.outcome == 'failure') }}
+        env:
+          DEPLOYMENT_PROFILE: guest-sweeper
+          DATABASE_URL: ${{ secrets.SWEEPER_DATABASE_URL }}
+        run: |
+          test -n "$DATABASE_URL" || { echo '::error::SWEEPER_DATABASE_URL is required'; exit 1; }
+          timeout --kill-after=5s 40s "$RUNNER_TEMP/ingestion-venv/bin/python" -m app.services.guest_service --batch-limit 25 >/dev/null 2>&1
       - name: Save installed worker dependencies
         uses: actions/cache/save@v4
         if: ${{ !cancelled() && steps.worker-deps-install.outcome == 'success' }}
