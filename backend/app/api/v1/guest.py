@@ -794,7 +794,7 @@ def list_guest_jobs(
             )
             if db_jobs:
                 if has_due_ingestion(db_jobs):
-                    notify_ingestion()
+                    notify_ingestion(allow_follow_up=False)
                 return [
                     {
                         "id": str(j.id),

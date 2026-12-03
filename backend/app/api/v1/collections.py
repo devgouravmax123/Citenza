@@ -617,7 +617,7 @@ def list_collection_ingestion_jobs(
         published_ids = set()
 
     if has_due_ingestion(jobs):
-        notify_ingestion()
+        notify_ingestion(allow_follow_up=False)
     status_items = [_to_job_status_response(j, published_ids) for j in jobs]
     return CollectionIngestionJobListResponse(jobs=status_items, total=len(status_items))
 

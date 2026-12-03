@@ -8,17 +8,19 @@ from app.services.ingestion_dispatch import dispatch_worker
 
 
 @pytest.mark.parametrize(
-    ("recent_runs", "should_start"),
+    ("recent_runs", "allow_follow_up", "should_start"),
     [
-        ([], True),
-        ([(45, "in_progress")], True),
-        ([(45, "queued")], False),
-        ([(5, "completed")], False),
-        ([(600, "completed")] * 8, False),
-        ([(7200, "completed")] * 48, False),
+        ([], True, True),
+        ([], False, True),
+        ([(45, "in_progress")], True, True),
+        ([(45, "in_progress")], False, False),
+        ([(45, "queued")], True, False),
+        ([(5, "completed")], True, False),
+        ([(600, "completed")] * 8, True, False),
+        ([(7200, "completed")] * 48, True, False),
     ],
 )
-def test_dispatch_respects_pending_runs_and_budget(recent_runs, should_start):
+def test_dispatch_respects_pending_runs_and_budget(recent_runs, allow_follow_up, should_start):
     now = datetime(2026, 11, 29, tzinfo=timezone.utc)
     runs = [
         {"event": "workflow_dispatch", "created_at": (now - timedelta(seconds=age)).isoformat(),
@@ -40,5 +42,5 @@ def test_dispatch_respects_pending_runs_and_budget(recent_runs, should_start):
         return httpx.Response(204)
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        assert dispatch_worker(client, "example/citenza", now) is should_start
+        assert dispatch_worker(client, "example/citenza", now, allow_follow_up=allow_follow_up) is should_start
     assert methods == (["GET", "POST"] if should_start else ["GET"])

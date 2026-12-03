@@ -27,7 +27,7 @@ def has_due_ingestion(jobs) -> bool:
     )
 
 
-def dispatch_worker(client: httpx.Client, repository: str, now: datetime) -> bool:
+def dispatch_worker(client: httpx.Client, repository: str, now: datetime, *, allow_follow_up: bool = True) -> bool:
     workflow = f"/repos/{repository}/actions/workflows/{_WORKFLOW}"
     since = now - timedelta(days=1)
     yesterday = since.isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -39,6 +39,8 @@ def dispatch_worker(client: httpx.Client, repository: str, now: datetime) -> boo
     data = listing.json()
     runs = data["workflow_runs"]
     if data["total_count"] > len(runs) or any(run["status"] in _WAITING for run in runs):
+        return False
+    if not allow_follow_up and any(run["status"] == "in_progress" for run in runs):
         return False
     dispatches = [
         datetime.fromisoformat(run["created_at"])
@@ -58,11 +60,11 @@ def dispatch_worker(client: httpx.Client, repository: str, now: datetime) -> boo
     return True
 
 
-def _wake_worker(repository: str, token: str) -> None:
+def _wake_worker(repository: str, token: str, allow_follow_up: bool) -> None:
     try:
         headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
         with httpx.Client(headers=headers, timeout=4, follow_redirects=False, trust_env=False) as client:
-            if dispatch_worker(client, repository, datetime.now(timezone.utc)):
+            if dispatch_worker(client, repository, datetime.now(timezone.utc), allow_follow_up=allow_follow_up):
                 logger.info("Requested hosted ingestion worker")
     except (httpx.HTTPError, TypeError, ValueError, KeyError) as exc:
         code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
@@ -71,8 +73,8 @@ def _wake_worker(repository: str, token: str) -> None:
         _lock.release()
 
 
-def notify_ingestion() -> None:
-    """Run after commit. Never block upload or delay the durable fallback."""
+def notify_ingestion(*, allow_follow_up: bool = True) -> None:
+    """Wake a consumer after commit or recover an idle queue from a status request."""
     global _last_check
     settings = get_settings()
     repository = settings.ingestion_dispatch_repository
@@ -89,7 +91,7 @@ def notify_ingestion() -> None:
         return
     _last_check = now
     try:
-        Thread(target=_wake_worker, args=(repository, token), daemon=True).start()
+        Thread(target=_wake_worker, args=(repository, token, allow_follow_up), daemon=True).start()
     except RuntimeError:
         _lock.release()
         logger.warning("Hosted ingestion wake thread unavailable")

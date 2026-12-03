@@ -107,17 +107,29 @@ jobs:
           MODEL_TIMEOUT: ${{ inputs.prepare_model && '660s' || '180s' }}
         run: |
           timeout --kill-after=5s "$MODEL_TIMEOUT" "$RUNNER_TEMP/ingestion-venv/bin/python" -c 'from app.retrieval.dense_embedder import DenseEmbedder; DenseEmbedder().embed_texts(["Model initialization fixture"])'
-      - name: Ensure structured parser prerequisites are available
-        if: inputs.prepare_model != true && (github.event_name == 'workflow_dispatch' || steps.queue.outputs.due == 'true') && vars.DOCUMENT_PROCESSING == 'structured_v1'
+      - name: Identify the structured parser cache
+        id: parser-cache-key
+        if: (github.event_name == 'workflow_dispatch' || steps.queue.outputs.due == 'true') && vars.DOCUMENT_PROCESSING == 'structured_v1'
         run: |
-          worker_python="$RUNNER_TEMP/ingestion-venv/bin/python"
-          if ! "$worker_python" -c 'import ctypes; ctypes.CDLL("libseccomp.so.2")' ||
-             ! command -v tesseract >/dev/null || ! tesseract --list-langs 2>/dev/null | grep -qx eng; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends libseccomp2 tesseract-ocr tesseract-ocr-eng
+          echo "image=${ImageVersion:-$(date -u +%G-W%V)}" >> "$GITHUB_OUTPUT"
+      - name: Restore native parser packages
+        id: parser-cache
+        uses: actions/cache/restore@v4
+        if: steps.parser-cache-key.outcome == 'success'
+        with:
+          path: |
+            ${{ runner.temp }}/citenza-parser-debs/*.deb
+            ${{ runner.temp }}/citenza-parser-debs/SHA256SUMS
+          key: citenza-parser-v1-ubuntu24-${{ runner.arch }}-${{ steps.parser-cache-key.outputs.image }}-${{ hashFiles('scripts/prepare-worker-parser.sh') }}
+      - name: Ensure structured parser prerequisites are available
+        id: prepare-parser
+        if: steps.parser-cache-key.outcome == 'success'
+        run: |
+          archives="$RUNNER_TEMP/citenza-parser-debs"
+          bash scripts/prepare-worker-parser.sh "$RUNNER_TEMP/ingestion-venv/bin/python" "$archives"
+          if test -s "$archives/SHA256SUMS"; then
+            echo 'archive_ready=true' >> "$GITHUB_OUTPUT"
           fi
-          tesseract --list-langs 2>/dev/null | grep -qx eng
-          "$worker_python" -c 'import ctypes; ctypes.CDLL("libseccomp.so.2")'
       - name: Process one bounded batch
         if: inputs.prepare_model != true && (github.event_name == 'workflow_dispatch' || steps.queue.outputs.due == 'true')
         id: consume
@@ -158,3 +170,11 @@ jobs:
         with:
           path: .hf-models
           key: ${{ steps.model.outputs.cache-primary-key }}
+      - name: Save native parser packages
+        uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.prepare-parser.outputs.archive_ready == 'true' && steps.parser-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ${{ runner.temp }}/citenza-parser-debs/*.deb
+            ${{ runner.temp }}/citenza-parser-debs/SHA256SUMS
+          key: ${{ steps.parser-cache.outputs.cache-primary-key }}
