@@ -4,6 +4,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { downloadCollectionDocumentBlob, downloadGuestSource } from '../api/client';
 import { pdfBoxInPoints } from '../pdfGeometry';
 import { Icon } from './Icon';
+import { SourcePassage } from './SourcePassage';
 import type { SourceLocator } from '../types/query';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -163,7 +164,7 @@ export default function PdfPreview({ workspaceId, collectionId, documentId, toke
           </div>}
         </div>
       </> : <p role="status" className="state-panel">Loading authorized PDF…</p>}
-      {excerpt && <div className="pdf-excerpt"><h3>Cited excerpt</h3><blockquote>{excerpt}</blockquote>
+      {excerpt && <div className="pdf-excerpt"><SourcePassage text={excerpt} label="Cited excerpt" />
         {state.pdf && !viewError && !layingOut && pageNumber === citedPage && <p>{highlight
           ? highlightDescription
           : 'The cited page is shown. Verified highlight coordinates are unavailable for this source.'}</p>}

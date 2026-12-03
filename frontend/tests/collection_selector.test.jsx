@@ -234,7 +234,7 @@ test('7. ResultsPanel: General document results render cleanly with verified pro
   );
 
   assert.match(html, /aria-label="Supporting sources"/);
-  assert.match(html, /Verbatim Excerpt Text \(Verified Mechanical Match\)/);
+  assert.match(html, /Verified excerpt/);
 });
 
 test('8. ResultsPanel: Missing collection context does not accidentally display SEBI-specific text', () => {

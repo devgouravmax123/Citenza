@@ -5,6 +5,7 @@ import {
   type FieldKind, type ResearchFinding, type ResearchMode, type ResearchResult, type ResearchSource,
 } from '../api/research';
 import type { CollectionSummary } from '../types/query';
+import { SourcePassage } from './SourcePassage';
 
 const PdfPreview = lazy(() => import('./PdfPreview'));
 
@@ -327,8 +328,8 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
           if (citationOpener.current?.isConnected) citationOpener.current.focus();
         }}>Close citation</button></div>
       <p>{evidence.locator.label}</p>
-      <p className="form-note">{evidence.locator.format === 'pdf' ? 'Indexed excerpt' : `Extracted ${evidence.locator.format.toUpperCase()} preview`}</p>
-      <blockquote>{evidence.excerpt}</blockquote>
+      <SourcePassage key={evidence.id} text={evidence.excerpt}
+        label={evidence.locator.format === 'pdf' ? 'Indexed excerpt' : `Extracted ${evidence.locator.format.toUpperCase()} preview`} />
       {evidence.locator.limitation && <p>{evidence.locator.limitation}</p>}
       {evidence.locator.format === 'pdf' && evidence.locator.page && evidenceSource.sha256 && <button
         type="button" className="button button-outlined" onClick={() => void withCurrentSources(() => setOriginal('page'))}>Preview cited page</button>}

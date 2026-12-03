@@ -1,4 +1,4 @@
-﻿import { lazy, Suspense, useRef, useState } from 'react';
+﻿import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ClaimCitation, QueryResponse, QueryError, CollectionSummary, ValidatedExcerptItem } from '../types/query';
 import { EvidenceCard } from './EvidenceCard';
 import { Icon } from './Icon';
@@ -33,12 +33,25 @@ export function citationIndexes(claim: ClaimCitation, excerpts: ValidatedExcerpt
     ? [index] : []);
 }
 
+function focusSources(panel: HTMLElement) {
+  panel.focus({ preventScroll: true });
+  panel.scrollIntoView({ block: 'nearest' });
+}
+
 export function ResultsPanel({ isLoading, error, response, selectedCollection, token, workspaceId, onRetry }: ResultsPanelProps) {
   const [sourcesOpen, setSourcesOpen] = useState(true);
-  const [activeSource, setActiveSource] = useState(0);
+  const [activeSource, setActiveSource] = useState<number>();
   const [preview, setPreview] = useState<ValidatedExcerptItem | null>(null);
   const [copyStatus, setCopyStatus] = useState('');
   const sourcesRef = useRef<HTMLElement>(null);
+  const focusOnSelection = useRef(false);
+  const sourcesId = useId();
+  useLayoutEffect(() => {
+    if (focusOnSelection.current && sourcesRef.current) {
+      focusOnSelection.current = false;
+      focusSources(sourcesRef.current);
+    }
+  }, [activeSource, sourcesOpen]);
   if (isLoading) return <section className="state-panel loading-state" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /><div>
     <h2>Searching the collection</h2><p>Finding relevant passages and checking citations.</p></div></section>;
 
@@ -68,20 +81,23 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
   const summary = status === 'PROVIDER_FAILED' ? 'You can read the verified excerpts while the answer service recovers.'
     : response.abstention_reason || response.summary_narrative || 'The selected collection did not supply enough evidence.';
   const mock = Boolean(text?.includes('[MOCK SYNTHESIS') || response.synthesis_failure_reason?.includes('Mock offline mode'));
-  const selected = excerpts[activeSource] ?? excerpts[0];
-  const hasSources = excerpts.length > 0 || historical.length > 0;
+  const sources = [...excerpts, ...historical];
+  const selectedIndex = activeSource !== undefined && sources[activeSource]
+    ? activeSource : claims.flatMap(claim => citationIndexes(claim, excerpts))[0] ?? 0;
+  const selected = sources[selectedIndex];
+  const hasSources = sources.length > 0;
   const canPreview = (excerpt: ValidatedExcerptItem) => Boolean(
     token && selectedCollection?.is_private && excerpt.page_start && (workspaceId || excerpt.source_locator?.format === 'pdf')
     && (!excerpt.collection_id || excerpt.collection_id === selectedCollection.collection_id));
 
   function showSource(index: number) {
+    if (sourcesRef.current && selectedIndex === index) {
+      focusSources(sourcesRef.current);
+      return;
+    }
+    focusOnSelection.current = true;
     setActiveSource(index);
     setSourcesOpen(true);
-    requestAnimationFrame(() => {
-      if (!sourcesRef.current) return;
-      sourcesRef.current.focus({ preventScroll: true });
-      if (matchMedia('(max-width: 1120px)').matches) sourcesRef.current.scrollIntoView({ block: 'nearest' });
-    });
   }
 
   function sourceLinks(claim: ClaimCitation) {
@@ -94,9 +110,15 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
     <section aria-label="Query results" className={'answer-layout' + (sourcesOpen && hasSources ? ' answer-with-sources' : '')}>
       <article className="answer-card">
         <header className="answer-header">
-          <div><p className="answer-label" data-testid="synthesis-status-badge">{text ? answerCaption : 'Research result'}</p><h2>{text ? 'Answer' : answerCaption}</h2></div>
+          <div>
+            <h2 data-testid={text ? undefined : 'synthesis-status-badge'}>{text ? 'Answer' : answerCaption}</h2>
+            {text && <p className="source-note" data-testid="synthesis-status-badge">{answerCaption}</p>}
+          </div>
           <div className="answer-actions">
-            {hasSources && <button type="button" className="button button-outlined" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen(!sourcesOpen)}><Icon name="source" size={16} />{sourcesOpen ? 'Hide sources' : 'Show sources'}</button>}
+            {hasSources && <button type="button" className="button button-outlined" aria-expanded={sourcesOpen}
+              aria-controls={sourcesOpen ? sourcesId : undefined} onClick={() => setSourcesOpen(!sourcesOpen)}>
+              <Icon name="source" size={16} />{sourcesOpen ? 'Hide sources' : 'Show sources'}
+            </button>}
             {text && <button type="button" className="icon-button" aria-label="Copy answer" title="Copy answer"
               onClick={async () => {
                 try { await navigator.clipboard.writeText(text); setCopyStatus('Answer copied.'); }
@@ -128,19 +150,19 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
           {status === 'ABSTAINED' && response.abstention_reason && <p>{response.abstention_reason}</p>}
         </details> : null}
       </article>
-      {hasSources && sourcesOpen && <aside className="evidence-panel" aria-label="Supporting sources" ref={sourcesRef} tabIndex={-1}>
-        <header><div><h2>Sources</h2><p>{excerpts.length} verified {excerpts.length === 1 ? 'excerpt' : 'excerpts'}</p></div><Icon name="source" /></header>
-        {excerpts.length > 1 && <label className="source-selector">Selected source
-          <select value={activeSource} onChange={event => setActiveSource(Number(event.target.value))}>
-            {excerpts.map((excerpt, index) => <option key={index} value={index}>{index + 1}. {excerpt.title || 'Source document'}, {excerpt.source_locator?.label || `Page ${excerpt.page_start ?? ''}`}</option>)}
-          </select></label>}
-        {selected && <EvidenceCard key={selected.excerpt_id || selected.source_chunk_id} excerpt={selected} index={activeSource}
-          onPreview={canPreview(selected) ? () => setPreview(selected) : undefined} />}
-        {selected && !canPreview(selected) && !selected.source_locator && <p className="source-note">The cited passage is available here. This collection has no PDF preview through the app.</p>}
-        {historical.length > 0 && <details className="historical-sources"><summary>Historical excerpts ({historical.length})</summary>
-          {historical.map((excerpt, index) => <EvidenceCard key={excerpt.excerpt_id || index} excerpt={excerpt} index={index} isHistorical
-            onPreview={canPreview(excerpt) ? () => setPreview(excerpt) : undefined} />)}
-        </details>}
+      {hasSources && sourcesOpen && <aside id={sourcesId} className="evidence-panel answer-sources" aria-label="Supporting sources" ref={sourcesRef} tabIndex={-1}>
+        <header className="evidence-panel-heading">
+          <h2>Sources</h2>
+          <span className="source-note">{sources.length} {sources.length === 1 ? 'excerpt' : 'excerpts'}</span>
+        </header>
+        {sources.length > 1 && <select className="source-selector" aria-label="Select a source" value={selectedIndex}
+          onChange={event => setActiveSource(Number(event.target.value))}>
+          {sources.map((excerpt, index) => <option key={index} value={index}>
+            {index + 1}. {index >= excerpts.length ? 'Historical · ' : ''}{excerpt.title || 'Source document'}
+          </option>)}
+        </select>}
+        {selected && <EvidenceCard key={selectedIndex} excerpt={selected}
+          isHistorical={selectedIndex >= excerpts.length} onPreview={canPreview(selected) ? () => setPreview(selected) : undefined} />}
       </aside>}
       {preview && preview.page_start && token && selectedCollection && <Suspense fallback={<p role="status">Opening PDF viewer…</p>}>
         <PdfPreview key={preview.source_chunk_id} workspaceId={workspaceId} collectionId={selectedCollection.collection_id}

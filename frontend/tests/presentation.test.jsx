@@ -227,7 +227,7 @@ test('Citation links require the served document, chunk, page range and collecti
 test('Spreadsheet citations use cells without inventing page numbers', () => {
   const locator = { format: 'xlsx', label: 'Retention · A2:B2', sheet: 'Retention', cells: 'A2:B2', method: 'structured_cells' };
   const source = { ...baseExcerpt, source_locator: locator, page_start: null, page_end: null };
-  const html = renderToStaticMarkup(React.createElement(EvidenceCard, { excerpt: source, index: 0 }));
+  const html = renderToStaticMarkup(React.createElement(EvidenceCard, { excerpt: source }));
   assert.match(html, /Retention · A2:B2/);
   assert.doesNotMatch(html, /Page null|Page 1/);
 });
@@ -235,16 +235,15 @@ test('Spreadsheet citations use cells without inventing page numbers', () => {
 test('7. EvidenceCard: clarifies unresolved currency without implying active law', () => {
   const html = renderToStaticMarkup(React.createElement(EvidenceCard, {
     excerpt: baseExcerpt,
-    index: 0,
   }));
 
-  assert.match(html, /CURRENCY NOT RESOLVED/);
+  assert.match(html, /Currency not resolved/);
   assert.match(html, /Passage verified from collection; active legal or operational currency is not established beyond the indexed collection\./);
   assert.doesNotMatch(html, /verified current law/i);
 });
 
 test('8. EvidenceCard: truncates long evidence passages by default and renders accessible toggle', () => {
-  const longPassage = 'B'.repeat(350);
+  const longPassage = `${'An extracted line from the PDF.\n'.repeat(15)}End of quoted text.`;
   const longExcerpt = {
     ...baseExcerpt,
     excerpt_text: longPassage,
@@ -252,20 +251,38 @@ test('8. EvidenceCard: truncates long evidence passages by default and renders a
 
   const html = renderToStaticMarkup(React.createElement(EvidenceCard, {
     excerpt: longExcerpt,
-    index: 0,
   }));
 
-  assert.match(html, /\.\.\./);
-  assert.match(html, /Show full passage/);
+  assert.match(html, /An extracted line from the PDF\. An extracted line from the PDF\./);
+  assert.match(html, /…/);
+  assert.match(html, /Read full passage/);
   assert.match(html, /aria-expanded="false"/);
-  assert.match(html, /aria-label="Expand full excerpt text"/);
+  assert.match(html, /aria-controls="/);
   assert.strictEqual(html.includes(longPassage), false);
+  assert.doesNotMatch(html, /End of quoted text/);
+});
+
+test('Historical and current excerpts share one source selector and only one reader is rendered', () => {
+  const cited = { ...baseExcerpt, source_chunk_id: 'cited_chunk', excerpt_text: 'Text that supports the answer.' };
+  const historical = { ...baseExcerpt, title: 'Previous policy', excerpt_text: 'Archived text shown when selected.' };
+  const html = renderToStaticMarkup(React.createElement(ResultsPanel, {
+    isLoading: false,
+    response: {
+      ...baseResponse,
+      verified_excerpts: [baseExcerpt, cited],
+      historical_superseded_excerpts: [historical],
+      claim_citations: [{ claim_text: 'Supported claim', citations: [cited] }],
+    },
+  }));
+  assert.match(html, /<option value="2">3\. Historical · Previous policy<\/option>/);
+  assert.equal((html.match(/class="evidence-card"/g) || []).length, 1);
+  assert.match(html, /Text that supports the answer/);
+  assert.doesNotMatch(html, /Archived text shown when selected/);
 });
 
 test('9. EvidenceCard: preserves document metadata, page numbers, and source links', () => {
   const html = renderToStaticMarkup(React.createElement(EvidenceCard, {
     excerpt: baseExcerpt,
-    index: 0,
   }));
 
   assert.match(html, /ACME-SEC-2024-001/);
