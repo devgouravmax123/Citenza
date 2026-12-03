@@ -36,7 +36,7 @@ class QueryRequest(BaseModel):
     )
     regulator: Optional[str] = Field(
         default=None,
-        description="Optional authority or regulator code (e.g. 'SEC', 'CISA').",
+        description="Optional authority or regulator code.",
     )
     domain: Optional[str] = Field(
         default=None,

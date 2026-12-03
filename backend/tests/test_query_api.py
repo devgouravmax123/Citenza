@@ -311,7 +311,7 @@ def test_11_retrieval_service_failure_produces_sanitized_500(client):
         data = response.json()
         assert "secret" not in data["detail"]
         assert "indexes.db" not in data["detail"]
-        assert data["detail"] == "An internal error occurred while searching the regulatory index."
+        assert data["detail"] == "An internal error occurred while searching the collection index."
     finally:
         app.dependency_overrides.clear()
 

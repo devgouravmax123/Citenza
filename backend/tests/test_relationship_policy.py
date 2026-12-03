@@ -59,7 +59,7 @@ from app.grounding.relationship_policy import (
 @pytest.fixture
 def sebi_policy() -> GroundingPolicyDeclaration:
     return GroundingPolicyDeclaration(
-        policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT,
+        policy_type=GroundingPolicyType.REGULATORY_STRICT,
         enforce_regulatory_graph=True,
         enforce_verbatim_citation=True,
         enforce_retrieval_binding=True,
@@ -215,7 +215,7 @@ def test_factory_rejects_contradictory_policy():
     """Factory and schema fail closed if policy configuration is internally contradictory."""
     with pytest.raises(ValidationError, match="requires enforce_regulatory_graph=True"):
         GroundingPolicyDeclaration(
-            policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT,
+            policy_type=GroundingPolicyType.REGULATORY_STRICT,
             enforce_regulatory_graph=False,
             enforce_verbatim_citation=True,
             enforce_retrieval_binding=True,
@@ -434,7 +434,7 @@ def test_verbatim_quotation_and_retrieval_binding_are_enforced_across_all_polici
     assert resp_quote.disposition == AnswerDisposition.CONTROLLED_ABSTENTION
     assert "not a verbatim substring" in resp_quote.summary_narrative
 
-    # 2. Unbound chunk rejected under SEBI_CSCRF_STRICT
+    # 2. Unbound chunk rejected under REGULATORY_STRICT
     val_sebi = CitationValidator(
         collection_id="sebi_cscrf",
         corpus_chunks=sebi_sample_chunks,

@@ -374,7 +374,9 @@ def test_local_snapshot_generation_without_database(test_env):
     snap_dir = test_env["indexes_dir"] / "snapshot_col" / "snapshots" / report.snapshot_id
     assert (snap_dir / "manifest.json").exists()
     assert (snap_dir / "chunks.json").exists()
-    assert (snap_dir / "documents.json").exists()
+    documents = json.loads((snap_dir / "documents.json").read_text(encoding="utf-8"))
+    assert documents["snap_doc_01"]["regulator"] is None
+    assert documents["snap_doc_01"]["domain"] is None
     assert (snap_dir / "dense_index.npy").exists()
 
 

@@ -1,5 +1,5 @@
 """
-Operational CLI for SEBI Platform Coordinated Backup & Disaster Recovery.
+Operational CLI for Citenza Coordinated Backup & Disaster Recovery.
 
 Usage:
     python -m app.backup.cli create [--no-db] [--upload] [--backup-id ID]
@@ -96,7 +96,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="SEBI Platform Coordinated Backup & Restore CLI")
+    parser = argparse.ArgumentParser(description="Citenza Coordinated Backup & Restore CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     # create

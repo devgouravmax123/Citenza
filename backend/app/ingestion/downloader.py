@@ -1,5 +1,5 @@
 """
-Security-hardened PDF source fetcher and validator for the SEBI Regulatory Intelligence Platform.
+Security-hardened PDF source fetcher and validator for Citenza.
 
 Enforces:
 - HTTPS requirement (HTTP permitted only in explicit test mode)
@@ -255,7 +255,7 @@ class SecurePDFDownloader:
                 try:
                     response = client.get(
                         current_url,
-                        headers={"User-Agent": "SEBI-Regulatory-Assistant/1.0 (+https://sebi.gov.in)"},
+                        headers={"User-Agent": "Citenza/1.0"},
                     )
                 except httpx.TimeoutException as e:
                     raise DownloadHTTPError(f"Request timed out while connecting to '{current_url}': {e}") from e
@@ -321,7 +321,7 @@ class SecurePDFDownloader:
         temp_dir = self.staging_dir or Path(tempfile.gettempdir())
         temp_dir.mkdir(parents=True, exist_ok=True)
         temp_file = tempfile.NamedTemporaryFile(
-            dir=temp_dir, prefix="sebi_staging_worker_", suffix=".pdf.staging", delete=False
+            dir=temp_dir, prefix="citenza_staging_worker_", suffix=".pdf.staging", delete=False
         )
         staging_path = Path(temp_file.name)
 

@@ -1,5 +1,5 @@
 """
-Data schemas for the deterministic answer safety gate and draft excerpt verification in SEBI CSCRF.
+Data schemas for the deterministic answer safety gate and draft excerpt verification in document research.
 """
 from enum import Enum
 from typing import List, Optional, Dict, Any, Set
@@ -110,9 +110,8 @@ class SafetyGateResponse(BaseModel):
     )
     pilot_corpus_scope_limitation: str = Field(
         default=(
-            "Educational & Pilot Assistant: Operating strictly over the 5-document SEBI CSCRF circular corpus "
-            "(CIR/2024/113, CIR/2025/045, CIR/2025/060, CIR/2025/096, CIR/2025/119). "
-            "Excerpts represent technical document grounding only and do not establish universal legal currency."
+            "Answers are limited to the evidence available in the selected collection. "
+            "Cited excerpts do not establish whether a document is currently in force."
         ),
-        description="Authoritative notice defining the 5-document pilot boundary.",
+        description="Scope and limitations of the evidence used in the answer.",
     )

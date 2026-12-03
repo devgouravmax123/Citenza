@@ -35,11 +35,11 @@
 - [x] Enforce page provenance (PDF 1-indexed and printed page) and SHA-256 checksum tracking.
 *Status: `IMPLEMENTED AND TESTED`*
 
-### Phase 3 — Ingestion Prototype & CSCRF Baseline Corpus
-- [x] Register five official SEBI CSCRF circulars (`sebi_cscrf_2024_113`, `2025_045`, `2025_060`, `2025_096`, `2025_119`).
+### Phase 3 — Ingestion Prototype and Baseline Corpus
+- [x] Register five regulatory circulars for the original pilot.
 - [x] Implement deterministic PyMuPDF text and page extraction.
 - [x] Implement chunking engine producing 168 structured chunks across 5 circular directories.
-- [x] Complete source-backed relationship audit ([`docs/cscrf-relationship-audit.md`](file:///c:/Users/Raja/OneDrive/Desktop/sebi-rag-assistant/docs/cscrf-relationship-audit.md)) with verbatim evidence quotes, dual-page provenance, and 9 verified graph edges in `cscrf_graph.json`.
+- [x] Verify nine document relationships against verbatim excerpts and record page provenance.
 *Status: `IMPLEMENTED AND TESTED`*
 
 ### Phase 4 — Hybrid Retrieval Engine

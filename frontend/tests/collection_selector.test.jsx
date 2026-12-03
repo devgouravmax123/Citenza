@@ -10,11 +10,11 @@ import { TechnicalInfoDrawer } from '../src/components/TechnicalInfoDrawer.tsx';
 
 const testCollections = [
   {
-    collection_id: 'cisa_playbooks',
-    name: 'CISA Incident Response Playbooks',
-    description: 'Federal cybersecurity incident response guidelines',
+    collection_id: 'incident_playbooks',
+    name: 'Incident Response Playbooks',
+    description: 'Internal incident response guidelines',
     domain: 'CYBERSECURITY',
-    regulator: 'CISA',
+    regulator: null,
     policy_type: 'general_static',
     status: 'active',
   },
@@ -35,12 +35,12 @@ test('1. QueryForm renders collection dropdown with populated collections', () =
       isLoading: false,
       onSubmit: () => {},
       collections: testCollections,
-      selectedCollectionId: 'cisa_playbooks',
+      selectedCollectionId: 'incident_playbooks',
     })
   );
 
   assert.match(html, /for="collection-select"/);
-  assert.match(html, /value="cisa_playbooks"[^>]*>CISA Incident Response Playbooks/);
+  assert.match(html, /value="incident_playbooks"[^>]*>Incident Response Playbooks/);
   assert.match(html, /value="general_synthetic"[^>]*>Acme Technical Handbook/);
 });
 
@@ -80,8 +80,8 @@ test('4. DisclosureBanner renders clean general disclosure for all collections',
     })
   );
 
-  assert.match(html, /Documentation Disclosure — CISA Incident Response Playbooks/);
-  assert.doesNotMatch(html, /cisa_playbooks/);
+  assert.match(html, /Documentation Disclosure — Incident Response Playbooks/);
+  assert.doesNotMatch(html, /incident_playbooks/);
   assert.doesNotMatch(html, /SEBI CSCRF/);
   assert.doesNotMatch(html, /CIR\//);
 });
@@ -193,32 +193,32 @@ test('6. ResultsPanel: GENERAL_STATIC controlled abstention replaces SEBI-specif
 
 test('7. ResultsPanel: General document results render cleanly with verified provenance', () => {
   const resp = {
-    query_text: 'What is incident response in CISA playbooks?',
+    query_text: 'What is incident response in the playbooks?',
     retrieval_candidate_count: 5,
     verified_excerpts: [
       {
-        excerpt_id: 'cisa_01',
-        document_id: 'cisa_playbook_2021',
-        circular_number: 'EO-14028',
+        excerpt_id: 'incident_01',
+        document_id: 'incident_playbook',
+        circular_number: null,
         issue_date: '2021-11-01',
         title: 'Incident Response Playbook',
         page_start: 5,
         page_end: 5,
-        source_chunk_id: 'cisa_chunk_01',
+        source_chunk_id: 'incident_chunk_01',
         match_confidence: 1.0,
         mechanical_match_verified: true,
         regulatory_status: 'ACTIVE',
         status_reason: 'Active baseline',
-        acting_document_ids: ['cisa_playbook_2021'],
+        acting_document_ids: ['incident_playbook'],
         applicable_edge_ids: [],
         excerpt_text: 'Incident response procedures require immediate containment upon detection.',
       },
     ],
     historical_superseded_excerpts: [],
     disposition: 'VERIFIED_HISTORICAL_EXCERPTS',
-    summary_narrative: 'Found 1 verified excerpt in CISA collection.',
+    summary_narrative: 'Found 1 verified excerpt in the collection.',
     regulatory_warnings: [],
-    pilot_corpus_scope_limitation: 'Operating strictly over CISA collection.',
+    pilot_corpus_scope_limitation: 'Operating strictly over the selected collection.',
     abstention_reason: null,
     answer_text: 'Incident response procedures require immediate containment.',
     synthesis_status: 'FULLY_ANSWERED',
@@ -287,13 +287,13 @@ test('10. Header: Displays Citenza branding and collection badge for general col
   const html = renderToStaticMarkup(
     React.createElement(Header, {
       apiStatus: 'connected',
-      selectedCollection: testCollections[0], // cisa_playbooks
+      selectedCollection: testCollections[0], // incident_playbooks
     })
   );
 
   assert.match(html, /aria-label="Citenza dashboard"/);
   assert.match(html, /Citenza/);
-  assert.match(html, /CISA Incident Response Playbooks/);
+  assert.match(html, /Incident Response Playbooks/);
   assert.doesNotMatch(html, />SEBI<\/div>/);
   assert.doesNotMatch(html, /SEBI CSCRF Regulatory Intelligence Assistant/);
   assert.doesNotMatch(html, /5-Doc Pilot/);
@@ -342,7 +342,7 @@ test('12. TechnicalInfoDrawer: GENERAL_STATIC displays collection-neutral techni
 test('13. TechnicalInfoDrawer: Displays general technical explanations and disclaimers', () => {
   const html = renderToStaticMarkup(
     React.createElement(TechnicalInfoDrawer, {
-      selectedCollection: testCollections[0], // cisa_playbooks
+      selectedCollection: testCollections[0], // incident_playbooks
       initialOpen: true,
     })
   );

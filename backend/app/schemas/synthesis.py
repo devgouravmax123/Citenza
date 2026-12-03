@@ -34,7 +34,7 @@ class CitationProvenance(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source_chunk_id: str = Field(..., description="Unique chunk identifier in corpus")
-    document_id: str = Field(..., description="Parent document identifier (e.g. sebi_cscrf_2024_113)")
+    document_id: str = Field(..., description="Parent document identifier")
     circular_number: Optional[str] = Field(None, description="Official circular reference number if present")
     title: Optional[str] = Field(None, description="Official circular title if present")
     issue_date: Optional[str] = Field(None, description="Circular issue date in YYYY-MM-DD if present")
@@ -124,7 +124,7 @@ class SynthesisInput(BaseModel):
         default_factory=list,
         description="Warnings regarding UNRESOLVED status or scoped amendments",
     )
-    domain: Optional[str] = Field(None, description="Regulatory framework domain (e.g. CSCRF)")
+    domain: Optional[str] = Field(None, description="Regulatory framework domain")
     collection_id: Optional[str] = Field(
         default=None,
         description="Target collection identifier for contextual traceability",

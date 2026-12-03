@@ -1,6 +1,6 @@
 """
 File-system backed storage repository implementation.
-Serves as the local zero-cost default, reading and writing to data/processed/ and cscrf_graph.json.
+Provides local document, chunk, and relationship storage under data/processed/.
 Guarantees 100% backward compatibility with all Phase 0–7 behaviors while rigorously raising
 CorruptedStorageError on malformed, unparseable, or invalid records instead of silently fabricating data.
 """
@@ -224,12 +224,20 @@ class FileChunkRepository(ChunkRepository):
         return []
 
 
+def resolve_graph_file(processed_dir: Path) -> Path:
+    graph_file = processed_dir / "relationship_graph.json"
+    legacy_file = processed_dir / "cscrf_graph.json"
+    if not graph_file.exists() and legacy_file.exists():
+        return legacy_file
+    return graph_file
+
+
 class FileGraphEdgeRepository(GraphEdgeRepository):
-    """File-backed graph edge repository reading data/processed/cscrf_graph.json."""
+    """Reads and writes document relationships in the processed corpus directory."""
 
     def __init__(self, processed_dir: str | Path = "data/processed"):
         self.processed_dir = Path(processed_dir)
-        self.graph_file = self.processed_dir / "cscrf_graph.json"
+        self.graph_file = resolve_graph_file(self.processed_dir)
 
     def _load_raw_edges(self) -> List[GraphEdge]:
         if not self.graph_file.exists():

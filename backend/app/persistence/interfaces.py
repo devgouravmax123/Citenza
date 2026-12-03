@@ -1,5 +1,5 @@
 """
-Abstract storage repository interfaces and domain exceptions for the SEBI Regulatory Intelligence Platform.
+Abstract storage repository interfaces and domain exceptions for Citenza.
 Enables pluggable persistence implementations (file-backed local mode vs. PostgreSQL).
 """
 from abc import ABC, abstractmethod

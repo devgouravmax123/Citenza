@@ -82,5 +82,5 @@ For the offline benchmark, use an environment without database or provider crede
 ```powershell
 $env:RETRIEVAL_MODE = 'lexical_only'
 python -m evaluation.phase3_quality --suite canonical --split all --mock-api --output (Join-Path $reportDir 'phase3b.json')
-python -m evaluation.sebi_pin --lexical
+python -m evaluation.legacy_regulatory_pin --lexical
 ```

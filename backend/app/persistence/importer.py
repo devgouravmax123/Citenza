@@ -1,7 +1,7 @@
 """
-Idempotent Corpus Importer for SEBI Regulatory Intelligence Platform.
+Idempotent importer for a legacy Citenza corpus.
 
-Transfers the existing processed file-backed CSCRF pilot corpus into
+Transfers a processed file-backed legacy corpus into
 PostgreSQL + pgvector storage using SQLAlchemy 2.x persistence models.
 
 Features:
@@ -27,9 +27,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.schemas.document import DocumentRecord, ChunkRecord
 from app.schemas.graph import GraphEdge, RelationshipType, ScopeType, ReviewStatus, ConfidenceLevel
+from app.persistence.file_repo import resolve_graph_file
 from app.persistence.models import (
-    RegulatorModel,
-    RegulatoryDomainModel,
     RegulatoryDocumentModel,
     DocumentVersionModel,
     ProvisionModel,
@@ -138,12 +137,6 @@ class CorpusImporter:
     Validates and imports file-backed processed regulatory corpus into PostgreSQL + pgvector.
     """
 
-    DEFAULT_REGULATOR_ID = "SEBI"
-    DEFAULT_REGULATOR_NAME = "Securities and Exchange Board of India"
-    DEFAULT_REGULATOR_URL = "https://www.sebi.gov.in"
-    DEFAULT_DOMAIN_ID = "SEBI_CSCRF"
-    DEFAULT_DOMAIN_CODE = "CSCRF"
-    DEFAULT_DOMAIN_TITLE = "Cybersecurity and Cyber Resilience Framework"
     EXPECTED_EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
     EXPECTED_EMBEDDING_DIM = 384
 
@@ -152,13 +145,11 @@ class CorpusImporter:
         session_factory: Optional[sessionmaker[Session]] = None,
         processed_dir: str | Path = "data/processed",
         indexes_dir: str | Path = "data/indexes",
-        regulator_id: str = DEFAULT_REGULATOR_ID,
-        domain_id: str = DEFAULT_DOMAIN_ID,
+        domain_id: Optional[str] = None,
     ):
         self.session_factory = session_factory
         self.processed_dir = Path(processed_dir)
         self.indexes_dir = Path(indexes_dir)
-        self.regulator_id = regulator_id
         self.domain_id = domain_id
 
     def load_and_validate_corpus(self) -> Tuple[
@@ -294,14 +285,14 @@ class CorpusImporter:
             stats.skipped_reasons.append(f"No dense index found at {self.indexes_dir}")
 
         # Load graph edges
-        graph_json = self.processed_dir / "cscrf_graph.json"
+        graph_json = resolve_graph_file(self.processed_dir)
         graph_edges: List[GraphEdge] = []
         if graph_json.exists():
             try:
                 with open(graph_json, "r", encoding="utf-8") as f:
                     graph_data = json.load(f)
                 if not isinstance(graph_data, list):
-                    raise ValueError("cscrf_graph.json must be a list")
+                    raise ValueError(f"{graph_json.name} must be a list")
 
                 stats.edges_discovered = len(graph_data)
                 for edge_dict in graph_data:
@@ -317,7 +308,7 @@ class CorpusImporter:
                 msg = f"Failed validating graph edges: {e}"
                 stats.errors.append(msg)
         else:
-            stats.skipped_reasons.append("No cscrf_graph.json found in processed_dir")
+            stats.skipped_reasons.append(f"No relationship graph found in {self.processed_dir}")
 
         return documents_and_chunks, dense_vecs, graph_edges, stats
 
@@ -354,45 +345,12 @@ class CorpusImporter:
         if not self.session_factory:
             raise ValueError("Cannot perform persistent import: session_factory is None. Please provide a database session factory.")
 
-        # Ensure taxonomy (Regulator and RegulatoryDomain) exists
-        self._ensure_taxonomy()
-
         if all_or_nothing:
             self._import_all_or_nothing(documents_and_chunks, dense_vecs, graph_edges, stats)
         else:
             self._import_per_document(documents_and_chunks, dense_vecs, graph_edges, stats)
 
         return stats
-
-    def _ensure_taxonomy(self) -> None:
-        """Ensure regulator and domain records are present."""
-        assert self.session_factory is not None
-        with self.session_factory() as session:
-            with session.begin():
-                regulator = session.execute(
-                    select(RegulatorModel).where(RegulatorModel.id == self.regulator_id)
-                ).scalar_one_or_none()
-                if not regulator:
-                    session.add(
-                        RegulatorModel(
-                            id=self.regulator_id,
-                            name=self.DEFAULT_REGULATOR_NAME,
-                            official_portal_url=self.DEFAULT_REGULATOR_URL,
-                        )
-                    )
-
-                domain = session.execute(
-                    select(RegulatoryDomainModel).where(RegulatoryDomainModel.id == self.domain_id)
-                ).scalar_one_or_none()
-                if not domain:
-                    session.add(
-                        RegulatoryDomainModel(
-                            id=self.domain_id,
-                            regulator_id=self.regulator_id,
-                            code=self.DEFAULT_DOMAIN_CODE,
-                            title=self.DEFAULT_DOMAIN_TITLE,
-                        )
-                    )
 
     def _import_single_document_record(
         self,

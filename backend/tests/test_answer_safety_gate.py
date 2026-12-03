@@ -107,7 +107,7 @@ def gate(test_corpus):
 @pytest.fixture
 def sebi_policy():
     return GroundingPolicyDeclaration(
-        policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT,
+        policy_type=GroundingPolicyType.REGULATORY_STRICT,
         enforce_regulatory_graph=True,
         enforce_verbatim_citation=True,
         enforce_retrieval_binding=True,
@@ -417,7 +417,7 @@ def test_13_valid_quotation_insufficient_for_unrelated_query(gate, sebi_policy):
     resp = gate.evaluate_draft(payload, retrieval_candidates={"sebi_cscrf_2025_045_p1_0"}, policy=sebi_policy)
     # Excerpt is verified as historical circular text, but disposition explicitly specifies historical excerpts, NOT a proven answer
     assert resp.disposition in (AnswerDisposition.VERIFIED_HISTORICAL_EXCERPTS, AnswerDisposition.QUALIFIED_HISTORICAL_EXCERPTS)
-    assert "Excerpts represent technical document grounding only" in resp.pilot_corpus_scope_limitation
+    assert "limited to the evidence available in the selected collection" in resp.pilot_corpus_scope_limitation
 
 
 def test_14_no_untrusted_draft_narrative_or_metadata_leaking(gate, sebi_policy):
@@ -459,7 +459,7 @@ def test_15_relevance_safeguard_filters_low_coverage_out_of_domain_candidates():
         score=0.0306,
         rank=1,
     )
-    relevant, intent, assessments = filter_relevant_candidates(query, [cand], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    relevant, intent, assessments = filter_relevant_candidates(query, [cand], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(relevant) == 0
     assert len(assessments) == 1
     assert assessments[0].is_relevant is False
@@ -484,7 +484,7 @@ def test_16_relevance_safeguard_accepts_substantive_in_scope_candidates():
         score=0.038,
         rank=1,
     )
-    relevant, intent, assessments = filter_relevant_candidates(query, [cand], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    relevant, intent, assessments = filter_relevant_candidates(query, [cand], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(relevant) == 1
     assert assessments[0].is_relevant is True
     assert assessments[0].decision_code == RelevanceDecisionCode.RELEVANT_EVIDENCE
@@ -512,7 +512,7 @@ def test_17_relevance_safeguard_ciso_reporting_paraphrase():
         score=0.035,
         rank=1,
     )
-    relevant, intent, assessments = filter_relevant_candidates(query, [cand], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    relevant, intent, assessments = filter_relevant_candidates(query, [cand], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(relevant) == 1
     assert assessments[0].is_relevant is True
     assert assessments[0].decision_code == RelevanceDecisionCode.RELEVANT_EVIDENCE
@@ -537,7 +537,7 @@ def test_18_relevance_safeguard_hsm_and_soc_coverage():
         score=0.033,
         rank=1,
     )
-    rel_hsm, _, ass_hsm = filter_relevant_candidates(query_hsm, [cand_hsm], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    rel_hsm, _, ass_hsm = filter_relevant_candidates(query_hsm, [cand_hsm], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(rel_hsm) == 1
     assert ass_hsm[0].is_relevant is True
 
@@ -555,7 +555,7 @@ def test_18_relevance_safeguard_hsm_and_soc_coverage():
         score=0.031,
         rank=1,
     )
-    rel_soc, _, ass_soc = filter_relevant_candidates(query_soc, [cand_soc], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    rel_soc, _, ass_soc = filter_relevant_candidates(query_soc, [cand_soc], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(rel_soc) == 1
     assert ass_soc[0].is_relevant is True
 
@@ -601,7 +601,7 @@ def test_19_guarded_specificity_aware_reranking():
         score=0.016,  # Lower raw RRF score
         rank=2,
     )
-    rel_hsm, _, _ = filter_relevant_candidates(query_hsm, [cand_generic_cloud, cand_hsm_mandate], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    rel_hsm, _, _ = filter_relevant_candidates(query_hsm, [cand_generic_cloud, cand_hsm_mandate], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(rel_hsm) == 2
     # Even with lower RRF score, cand_hsm_mandate has 100% specific coverage (matching hsm) and must rank 1
     assert rel_hsm[0].chunk_id == "sebi_cscrf_2025_060_p5_3"
@@ -621,7 +621,7 @@ def test_19_guarded_specificity_aware_reranking():
         score=0.030,
         rank=1,
     )
-    rel_gen, _, ass_gen = filter_relevant_candidates(query_generic, [cand_gen], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    rel_gen, _, ass_gen = filter_relevant_candidates(query_generic, [cand_gen], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     # Rejected because no distinguishing specific tokens exist
     assert len(rel_gen) == 0
     assert ass_gen[0].is_relevant is False
@@ -652,7 +652,7 @@ def test_19_guarded_specificity_aware_reranking():
         score=0.025,
         rank=2,
     )
-    rel_rep, _, _ = filter_relevant_candidates(query_repeated, [cand_rep2, cand_rep1], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    rel_rep, _, _ = filter_relevant_candidates(query_repeated, [cand_rep2, cand_rep1], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(rel_rep) == 2
     # c_rep1 has higher specific coverage (cloud, services, hsm = 3/3) vs c_rep2 (cloud, services = 2/3)
     assert rel_rep[0].chunk_id == "c_rep1"
@@ -682,7 +682,7 @@ def test_19_guarded_specificity_aware_reranking():
         score=0.028,
         rank=2,
     )
-    rel_tie, _, _ = filter_relevant_candidates(query_repeated, [cand_tie_low, cand_tie_high], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    rel_tie, _, _ = filter_relevant_candidates(query_repeated, [cand_tie_low, cand_tie_high], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(rel_tie) == 2
     assert rel_tie[0].chunk_id == "c_tie_high"
     assert rel_tie[1].chunk_id == "c_tie_low"
@@ -713,7 +713,7 @@ def test_19_guarded_specificity_aware_reranking():
         score=0.020,
         rank=2,
     )
-    rel_dl, _, _ = filter_relevant_candidates(query_deadline, [cand_older_high_match, cand_newer_ext], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    rel_dl, _, _ = filter_relevant_candidates(query_deadline, [cand_older_high_match, cand_newer_ext], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(rel_dl) == 2
     # Recency must prevail: CIR/2025/096 ranks first regardless of specificity or RRF
     assert rel_dl[0].chunk_id == "cand_newer_096"
@@ -745,7 +745,7 @@ def test_19_guarded_specificity_aware_reranking():
         score=0.022,
         rank=2,
     )
-    rel_iso, _, _ = filter_relevant_candidates(query_iso, [cand_iso_baseline, cand_iso_clarif], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    rel_iso, _, _ = filter_relevant_candidates(query_iso, [cand_iso_baseline, cand_iso_clarif], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(rel_iso) == 2
     assert rel_iso[0].chunk_id == "cand_iso_clarif"
     assert rel_iso[1].chunk_id == "cand_iso_baseline"
@@ -763,6 +763,6 @@ def test_19_guarded_specificity_aware_reranking():
         score=0.050,
         rank=1,
     )
-    rel_irrel, _, ass_irrel = filter_relevant_candidates(query_hsm, [cand_irrel], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT)
+    rel_irrel, _, ass_irrel = filter_relevant_candidates(query_hsm, [cand_irrel], policy_type=GroundingPolicyType.REGULATORY_STRICT)
     assert len(rel_irrel) == 0
     assert ass_irrel[0].is_relevant is False

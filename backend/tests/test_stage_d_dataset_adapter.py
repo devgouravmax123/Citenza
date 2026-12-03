@@ -106,7 +106,7 @@ def test_outcome_normalization_and_label_preservation(adapter):
 
 def test_sebi_domain_specific_assertions_preserved():
     """Verifies that SEBI regulatory fields, provision refs, and chunk labels are 100% preserved if present."""
-    from evaluation.sebi_pin import verify_pin
+    from evaluation.legacy_regulatory_pin import verify_pin
 
     _, sebi_records, _, _ = verify_pin()
     assert len(sebi_records) == 32

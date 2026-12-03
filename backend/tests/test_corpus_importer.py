@@ -223,7 +223,7 @@ def mock_corpus_dir(tmp_path):
             "effective_date": "2025-03-28",
         }
     ]
-    with open(processed_dir / "cscrf_graph.json", "w", encoding="utf-8") as f:
+    with open(processed_dir / "relationship_graph.json", "w", encoding="utf-8") as f:
         json.dump(edges_data, f)
 
     return processed_dir, indexes_dir
@@ -318,7 +318,7 @@ class TestCorpusImporterValidation:
                 "review_status": "needs_review",
             }
         ]
-        with open(processed_dir / "cscrf_graph.json", "w", encoding="utf-8") as f:
+        with open(processed_dir / "relationship_graph.json", "w", encoding="utf-8") as f:
             json.dump(bad_edges, f)
 
         importer = CorpusImporter(processed_dir=processed_dir, indexes_dir=indexes_dir)
@@ -351,6 +351,7 @@ class TestCorpusImporterPersistenceAndIdempotency:
         with sqlite_session_factory() as session:
             docs = session.execute(select(RegulatoryDocumentModel)).scalars().all()
             assert len(docs) == 2
+            assert all(doc.domain_id is None for doc in docs)
             doc_ids = {d.id for d in docs}
             assert "doc_test_1" in doc_ids
             assert "doc_test_2" in doc_ids

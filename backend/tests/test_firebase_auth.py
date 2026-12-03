@@ -33,7 +33,7 @@ def compile_jsonb_sqlite(type_, compiler, **kw):
 def compile_uuid_sqlite(type_, compiler, **kw):
     return "CHAR(36)"
 
-from app.main import app
+from app.main import allowed_origins, app
 from app.core.config import get_settings
 from app.core.auth import hash_password, create_access_token
 from app.core.firebase import (
@@ -586,10 +586,11 @@ def test_concurrent_workspace_provisioning(sqlite_db):
 def test_cors_headers_on_auth_errors(test_client, sqlite_db):
     """
     Verifies that CORS headers (access-control-allow-origin) are present on expected
-    authentication errors (401, 403, 409) when originating from the production Vercel frontend.
+    authentication errors (401, 403, 409) for an allowed frontend origin.
     This prevents the browser from discarding error details and showing 'Failed to fetch'.
     """
-    origin_header = {"Origin": "https://sebi-circular-rag-assistant.vercel.app"}
+    origin = allowed_origins[0]
+    origin_header = {"Origin": origin}
 
     # 1. 401 Unauthorized (Invalid token)
     def mock_failing_verifier(raw_token):
@@ -601,7 +602,7 @@ def test_cors_headers_on_auth_errors(test_client, sqlite_db):
         headers={"Authorization": "Bearer bad-token", **origin_header},
     )
     assert resp_401.status_code == 401
-    assert resp_401.headers.get("access-control-allow-origin") == "https://sebi-circular-rag-assistant.vercel.app"
+    assert resp_401.headers.get("access-control-allow-origin") == origin
 
     # 2. 403 Forbidden (Unverified email)
     def mock_unverified_verifier(raw_token):
@@ -617,7 +618,7 @@ def test_cors_headers_on_auth_errors(test_client, sqlite_db):
         headers={"Authorization": "Bearer unverified-cors-token", **origin_header},
     )
     assert resp_403.status_code == 403
-    assert resp_403.headers.get("access-control-allow-origin") == "https://sebi-circular-rag-assistant.vercel.app"
+    assert resp_403.headers.get("access-control-allow-origin") == origin
 
     # 3. 409 Conflict (Legacy account collision)
     legacy_user = UserModel(
@@ -643,5 +644,5 @@ def test_cors_headers_on_auth_errors(test_client, sqlite_db):
         headers={"Authorization": "Bearer legacy-collision-token", **origin_header},
     )
     assert resp_409.status_code == 409
-    assert resp_409.headers.get("access-control-allow-origin") == "https://sebi-circular-rag-assistant.vercel.app"
+    assert resp_409.headers.get("access-control-allow-origin") == origin
 

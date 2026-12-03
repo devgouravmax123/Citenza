@@ -516,11 +516,11 @@ def query_documents(
     plan = document_plan if settings.retrieval_strategy == "adaptive" else None
     if plan and plan.intent == "ambiguous" and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC:
         raise HTTPException(400, 'Specify the document or topic, or ask for a collection overview.')
-    overview = (
+    private_general_collection = (
         db_col is not None and not db_col.is_system and not db_col.is_public
         and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC
-        and document_plan.intent == "summary"
     )
+    overview = private_general_collection and document_plan.intent == "summary"
     top_k = request.top_k
     include_superseded = request.include_superseded
 
@@ -562,7 +562,7 @@ def query_documents(
         logger.error("event=retrieval_failed exception_type=%s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An internal error occurred while searching the regulatory index.",
+            detail="An internal error occurred while searching the collection index.",
         )
 
     logger.info("event=retrieval_complete duration_ms=%.1f candidates=%d overview=%s",
@@ -645,18 +645,20 @@ def query_documents(
 
     corpus_label = f"{request.domain} corpus" if request.domain else collection_name
 
-    # Phase 6.3C: Explicit collection-aware scope evaluation
-    candidate_texts = " ".join([r.text for r in relevant_results]) if relevant_results else ""
-    coll_regulator = collection_manifest.regulator if collection_manifest else None
-    coll_domain = collection_manifest.domain if collection_manifest else None
-    scope_eval = evaluate_query_collection_scope(
-        query=query,
-        collection_id=resolved_cid,
-        collection_name=collection_name,
-        regulator=coll_regulator,
-        domain=coll_domain,
-        candidate_excerpts_text=candidate_texts,
-    )
+    scope_mismatch_reason = None
+    # Framework matching is specific to curated collections. Private general
+    # collections establish scope from their authorized document evidence.
+    if not private_general_collection:
+        scope_eval = evaluate_query_collection_scope(
+            query=query,
+            collection_id=resolved_cid,
+            collection_name=collection_name,
+            regulator=collection_manifest.regulator if collection_manifest else None,
+            domain=collection_manifest.domain if collection_manifest else None,
+            candidate_excerpts_text=" ".join(result.text for result in relevant_results),
+        )
+        if scope_eval.status == ScopeMatchStatus.EXPLICIT_MISMATCH:
+            scope_mismatch_reason = scope_eval.reason
 
     def _persist_history_if_authenticated(resp: QueryResponse) -> None:
         if current_user is not None:
@@ -777,13 +779,9 @@ def query_documents(
             except Exception as e:
                 logger.warning("event=guest_history_record_failed exception_type=%s", type(e).__name__)
 
-    if scope_eval.status == ScopeMatchStatus.EXPLICIT_MISMATCH or intent == QueryIntent.OUT_OF_SCOPE_OR_UNESTABLISHED:
-        abstention_msg = scope_eval.reason or f"Query subject is outside the scope of the {corpus_label}."
-        narrative_msg = (
-            f"Controlled Abstention: {scope_eval.reason}"
-            if scope_eval.status == ScopeMatchStatus.EXPLICIT_MISMATCH and scope_eval.reason
-            else f"Controlled Abstention: The query is outside the demonstrated regulatory scope of the {corpus_label}."
-        )
+    if scope_mismatch_reason or intent == QueryIntent.OUT_OF_SCOPE_OR_UNESTABLISHED:
+        abstention_msg = scope_mismatch_reason or f"Query subject is outside the scope of {corpus_label}."
+        narrative_msg = f"Controlled Abstention: {abstention_msg}"
         early_resp = QueryResponse(
             query=query,
             disposition=AnswerDisposition.CONTROLLED_ABSTENTION,

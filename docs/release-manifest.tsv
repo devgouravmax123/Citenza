@@ -109,7 +109,7 @@ stage	evaluation/phase3_quality.py	reproducible release evaluation
 stage	evaluation/phase3b_live.py	reproducible release evaluation
 stage	evaluation/review_worksheet.py	reproducible release evaluation
 exclude	evaluation/run_live_smoke_test.py	optional superseded live evaluation helper
-stage	evaluation/sebi_pin.py	reproducible release evaluation
+stage	evaluation/legacy_regulatory_pin.py	reproducible release evaluation
 stage	evaluation/stage_d_benchmark.py	reproducible release evaluation
 stage	evaluation/stage_d_dataset.py	reproducible release evaluation
 stage	frontend/.env.prod.example	deployment configuration or repository hygiene

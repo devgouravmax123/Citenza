@@ -52,7 +52,7 @@ from app.synthesis.service import SynthesisService
 from app.synthesis.prompt_builder import (
     build_system_instruction,
     build_user_prompt,
-    SEBI_SYSTEM_INSTRUCTION,
+    REGULATORY_SYSTEM_INSTRUCTION,
     GENERAL_SYSTEM_INSTRUCTION,
     InvalidGroundingPolicyError,
 )
@@ -96,18 +96,18 @@ def sample_sebi_evidence() -> List[SynthesisEvidenceItem]:
     ]
 
 
-def test_1_sebi_policy_selects_sebi_prompt_and_retains_behavior(sample_sebi_evidence):
-    """SEBI_CSCRF_STRICT policy selects SEBI system instruction and circular prompt formatting."""
+def test_1_regulatory_policy_selects_regulatory_prompt(sample_sebi_evidence):
+    """REGULATORY_STRICT policy selects the regulatory system instruction and circular prompt formatting."""
     payload = SynthesisInput(
         query="What did SEBI recognise regarding cybersecurity?",
         evidence_items=sample_sebi_evidence,
         collection_id="sebi_cscrf",
-        policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT.value,
+        policy_type=GroundingPolicyType.REGULATORY_STRICT.value,
     )
     system_text = build_system_instruction(payload.policy_type)
     user_text = build_user_prompt(payload)
 
-    assert "SEBI Circular Regulatory Grounding Engine" in system_text
+    assert system_text == REGULATORY_SYSTEM_INSTRUCTION
     assert "VERIFIED REGULATORY PASSAGES SUPPLIED FROM CORPUS" in user_text
     assert "Source Circular: SEBI/HO/ITD-1/ITD_CSC_EXT/P/CIR/2025/45" in user_text
     assert "Status: ACTIVE_CURRENT" in user_text
@@ -158,7 +158,7 @@ def test_4_evidence_and_citation_metadata_restricted_to_selected_collection(samp
         query="Snapshot retention period",
         evidence_items=sample_general_evidence,  # collection_id is general_corp
         collection_id="sebi_cscrf",              # Mismatched target collection!
-        policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT.value,
+        policy_type=GroundingPolicyType.REGULATORY_STRICT.value,
     )
     raw_output = SynthesisOutput(
         status=SynthesisStatus.FULLY_ANSWERED,
@@ -190,7 +190,7 @@ def test_5_duplicate_identifiers_across_collections_cannot_cause_cross_collectio
         query="What is the rule?",
         evidence_items=[chunk_general],
         collection_id="sebi_cscrf",  # Target collection is SEBI, chunk is from general_corp
-        policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT.value,
+        policy_type=GroundingPolicyType.REGULATORY_STRICT.value,
     )
     raw_output = SynthesisOutput(
         status=SynthesisStatus.FULLY_ANSWERED,
@@ -381,7 +381,7 @@ def test_9_existing_sebi_synthesis_and_grounding_pass():
         disposition=AnswerDisposition.VERIFIED_HISTORICAL_EXCERPTS,
         regulatory_warnings=[],
         collection_id="sebi_cscrf",
-        policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT.value,
+        policy_type=GroundingPolicyType.REGULATORY_STRICT.value,
     )
     assert output.status in (SynthesisStatus.FULLY_ANSWERED, SynthesisStatus.PARTIALLY_ANSWERED)
     assert len(output.claims) > 0

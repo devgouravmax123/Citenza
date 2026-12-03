@@ -36,13 +36,13 @@ def _matches_filter(
     if doc_meta is not None:
         # 2. Regulator filter
         if filters.regulator:
-            doc_reg = (getattr(doc_meta, "regulator", None) or "SEBI").upper()
+            doc_reg = (getattr(doc_meta, "regulator", None) or "").upper()
             if doc_reg != filters.regulator.upper():
                 return False
 
         # 3. Domain filter
         if filters.domain:
-            doc_dom = (getattr(doc_meta, "domain", None) or "CSCRF").upper()
+            doc_dom = (getattr(doc_meta, "domain", None) or "").upper()
             if doc_dom != filters.domain.upper():
                 return False
 

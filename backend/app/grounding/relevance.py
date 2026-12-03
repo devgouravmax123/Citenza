@@ -105,7 +105,7 @@ SYNONYM_EXPANSIONS = {
     "objectives": ["objective", "objectives", "purpose", "scope", "overview", "goals", "aim"],
 }
 
-# Generic cybersecurity vocabulary common across all frameworks (both CSCRF and external standards)
+# Generic cybersecurity vocabulary shared across cybersecurity frameworks
 GENERIC_SECURITY_TERMS = {
     "security", "cybersecurity", "cyber", "resilience", "framework", "policy",
     "policies", "guidelines", "guideline", "risk", "management", "control", "controls",
@@ -295,7 +295,7 @@ def assess_candidate_relevance(
             chunk_id=candidate.chunk_id,
             is_relevant=False,
             decision_code=RelevanceDecisionCode.OUT_OF_SCOPE,
-            reason="Query is outside the demonstrated scope of the 5-document SEBI CSCRF corpus.",
+            reason="Query is outside the demonstrated scope of the selected collection.",
         )
 
     # 2. Circular-specific change queries
@@ -491,7 +491,7 @@ def _filter_general_candidates(
     """
     Topical and semantic relevance filtering for GENERAL_STATIC document collections.
 
-    Does not execute SEBI-specific circular regexes, deadline anchors, provision patterns,
+    Does not execute circular-specific patterns, deadline anchors, provision patterns,
     or circular priority ordering.
     Supports dual relevance evaluation:
     1. Semantic similarity from dense vector representations (dense_score >= 0.68 for high confidence,
@@ -623,14 +623,14 @@ def _filter_general_candidates(
     return relevant_candidates, intent, assessments
 
 
-def _filter_sebi_candidates(
+def _filter_regulatory_candidates(
     query: str,
     candidates: List[RetrievalResult],
 ) -> Tuple[List[RetrievalResult], QueryIntent, List[CandidateRelevanceAssessment]]:
     """
-    Evaluates and filters retrieval candidates under SEBI_CSCRF_STRICT policy.
+    Evaluates and filters retrieval candidates under REGULATORY_STRICT policy.
 
-    Preserves 100% of existing SEBI circular matching, timeline anchors,
+    Applies circular matching, timeline anchors,
     provision anchors, and deterministic candidate priority ordering.
     """
     intent = classify_query_intent(query)
@@ -815,7 +815,7 @@ def filter_relevant_candidates(
     """
     Evaluates and filters a list of retrieval candidates against query intent and relevance safeguards.
 
-    Dispatches between SEBI_CSCRF_STRICT and GENERAL_STATIC policies.
+    Dispatches between REGULATORY_STRICT and GENERAL_STATIC policies.
     Callers MUST pass policy_type explicitly. An omitted policy or None fails closed with ValueError.
     """
     if policy_type is _OMITTED_POLICY or policy_type is None:
@@ -835,8 +835,8 @@ def filter_relevant_candidates(
     else:
         raise ValueError(f"Invalid policy_type argument type: {type(policy_type).__name__}")
 
-    if resolved_policy == GroundingPolicyType.SEBI_CSCRF_STRICT:
-        return _filter_sebi_candidates(query, candidates)
+    if resolved_policy == GroundingPolicyType.REGULATORY_STRICT:
+        return _filter_regulatory_candidates(query, candidates)
     elif resolved_policy == GroundingPolicyType.GENERAL_STATIC:
         return _filter_general_candidates(query, candidates)
     else:

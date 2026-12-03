@@ -1,8 +1,8 @@
 """
-Policy-aware synthesis prompt builder for the Regulatory Intelligence Platform (Phase 2.2B.4).
+Policy-aware synthesis prompt builder for Citenza.
 
 Provides pure, deterministic prompt construction tailored to the resolved GroundingPolicyType:
-- SEBI_CSCRF_STRICT: Preserves circular-specific instructions, regulatory entity framing, and legal supersession caveats.
+- REGULATORY_STRICT: Preserves circular-specific instructions, regulatory entity framing, and legal supersession caveats.
 - GENERAL_STATIC: General document-grounding instructions without circular numbers, regulatory entity assumptions,
   or legal currency assertions. Requires support strictly from supplied evidence and authoritative metadata.
 """
@@ -14,8 +14,8 @@ from app.schemas.synthesis import SynthesisInput, SynthesisEvidenceItem
 from app.schemas.manifest import GroundingPolicyType
 
 
-SEBI_SYSTEM_INSTRUCTION = (
-    "You are the SEBI Circular Regulatory Grounding Engine. Your sole duty is to answer questions "
+REGULATORY_SYSTEM_INSTRUCTION = (
+    "Answer questions about regulatory documents "
     "using ONLY the verified regulatory excerpts provided in the prompt.\n\n"
     "CRITICAL GROUNDING RULES:\n"
     "1. Strict Evidence Bounding: Base your answer exclusively on the provided excerpts. Do NOT assume, extrapolate, "
@@ -89,10 +89,10 @@ def build_system_instruction(policy_type: Optional[str]) -> str:
         raise InvalidGroundingPolicyError("Grounding policy_type is required and cannot be empty or None.")
 
     norm_policy = policy_type.strip().lower()
-    if norm_policy == GroundingPolicyType.GENERAL_STATIC or norm_policy == "general_static":
+    if norm_policy == GroundingPolicyType.GENERAL_STATIC:
         return GENERAL_SYSTEM_INSTRUCTION
-    elif norm_policy == GroundingPolicyType.SEBI_CSCRF_STRICT or norm_policy == "sebi_cscrf_strict":
-        return SEBI_SYSTEM_INSTRUCTION
+    elif norm_policy == GroundingPolicyType.REGULATORY_STRICT:
+        return REGULATORY_SYSTEM_INSTRUCTION
     else:
         raise InvalidGroundingPolicyError(
             f"Unsupported or unrecognized grounding policy_type: '{policy_type}'. "
@@ -104,7 +104,7 @@ def build_user_prompt(payload: SynthesisInput) -> str:
     """
     Constructs a policy-tailored bounded user prompt containing query, evidence passages, and metadata.
     Dispatches on payload.policy_type:
-    - SEBI_CSCRF_STRICT: renders 'VERIFIED REGULATORY PASSAGES SUPPLIED FROM CORPUS', 'Source Circular', etc.
+    - REGULATORY_STRICT: renders 'VERIFIED REGULATORY PASSAGES SUPPLIED FROM CORPUS', 'Source Circular', etc.
     - GENERAL_STATIC: renders 'VERIFIED DOCUMENT EXCERPTS SUPPLIED FROM COLLECTION', 'Source Document', title, page, etc.
     Fails closed with InvalidGroundingPolicyError if payload.policy_type is missing or unsupported.
     """
@@ -112,9 +112,9 @@ def build_user_prompt(payload: SynthesisInput) -> str:
         raise InvalidGroundingPolicyError("Grounding policy_type in SynthesisInput is required and cannot be empty or None.")
 
     norm_policy = payload.policy_type.strip().lower()
-    if norm_policy == GroundingPolicyType.GENERAL_STATIC or norm_policy == "general_static":
+    if norm_policy == GroundingPolicyType.GENERAL_STATIC:
         is_general = True
-    elif norm_policy == GroundingPolicyType.SEBI_CSCRF_STRICT or norm_policy == "sebi_cscrf_strict":
+    elif norm_policy == GroundingPolicyType.REGULATORY_STRICT:
         is_general = False
     else:
         raise InvalidGroundingPolicyError(

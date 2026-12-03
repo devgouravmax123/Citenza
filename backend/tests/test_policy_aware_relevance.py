@@ -2,12 +2,12 @@
 Focused tests for Phase 3.2B — Explicit Policy-Aware Relevance Dispatch.
 
 Verifies:
-1. SEBI_CSCRF_STRICT invokes the SEBI-specific relevance path (circular matching, deadline anchors, priority sorting, out-of-scope detection).
+1. REGULATORY_STRICT invokes the SEBI-specific relevance path (circular matching, deadline anchors, priority sorting, out-of-scope detection).
 2. GENERAL_STATIC does not invoke SEBI circular/deadline/provision matching or SEBI priority sorting.
 3. Unsupported policy values fail closed (raises ValueError).
 4. General collections do not reject general financial or organizational terminology via SEBI out-of-scope filters.
 5. General evidence is not reordered by SEBI document-priority keys.
-6. Legacy test callers omitting policy_type default to SEBI_CSCRF_STRICT for backward compatibility.
+6. Legacy test callers omitting policy_type default to REGULATORY_STRICT for backward compatibility.
 7. End-to-end query endpoint passes grounding_policy.policy_type explicitly.
 """
 from typing import List
@@ -118,12 +118,12 @@ def general_test_candidates() -> List[RetrievalResult]:
 # -----------------------------------------------------------------------------
 
 def test_sebi_policy_invokes_sebi_relevance_and_priority_sorting(sebi_test_candidates):
-    """SEBI_CSCRF_STRICT policy executes deadline intent and prioritizes 2025_096 over older circulars."""
+    """REGULATORY_STRICT policy executes deadline intent and prioritizes 2025_096 over older circulars."""
     query = "What is the current compliance deadline for CSCRF?"
     relevant, intent, assessments = filter_relevant_candidates(
         query=query,
         candidates=sebi_test_candidates,
-        policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT,
+        policy_type=GroundingPolicyType.REGULATORY_STRICT,
     )
     assert intent == QueryIntent.CURRENT_STATUS_OR_DEADLINE
     assert len(relevant) >= 2
@@ -155,7 +155,7 @@ def test_general_policy_does_not_reject_securities_or_financial_terminology(gene
     rel_sebi, intent_sebi, _ = filter_relevant_candidates(
         query=query,
         candidates=general_test_candidates,
-        policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT,
+        policy_type=GroundingPolicyType.REGULATORY_STRICT,
     )
     assert intent_sebi == QueryIntent.OUT_OF_SCOPE_OR_UNESTABLISHED
     assert len(rel_sebi) == 0

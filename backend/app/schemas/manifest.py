@@ -51,7 +51,7 @@ from pydantic import model_validator
 
 class GroundingPolicyType(str, Enum):
     """Supported grounding and regulatory relationship resolution policies."""
-    SEBI_CSCRF_STRICT = "sebi_cscrf_strict"
+    REGULATORY_STRICT = "sebi_cscrf_strict"
     GENERAL_STATIC = "general_static"
 
 
@@ -93,7 +93,7 @@ class GroundingPolicyDeclaration(BaseModel):
 
     @model_validator(mode="after")
     def validate_policy_graph_consistency(self) -> "GroundingPolicyDeclaration":
-        if self.policy_type == GroundingPolicyType.SEBI_CSCRF_STRICT and not self.enforce_regulatory_graph:
+        if self.policy_type == GroundingPolicyType.REGULATORY_STRICT and not self.enforce_regulatory_graph:
             raise ValueError("Grounding policy 'sebi_cscrf_strict' requires enforce_regulatory_graph=True")
         if self.policy_type == GroundingPolicyType.GENERAL_STATIC and self.enforce_regulatory_graph:
             raise ValueError("Grounding policy 'general_static' requires enforce_regulatory_graph=False")
@@ -112,8 +112,8 @@ class CollectionManifest(BaseModel):
     collection_id: str = Field(..., min_length=1, description="Stable collection identifier")
     name: str = Field(..., min_length=1, description="Human-readable collection name")
     description: Optional[str] = Field(None, description="Scope and purpose description")
-    regulator: Optional[str] = Field(None, description="Optional regulator code (e.g. SEBI)")
-    domain: Optional[str] = Field(None, description="Optional domain code (e.g. CSCRF)")
+    regulator: Optional[str] = Field(None, description="Optional regulator code")
+    domain: Optional[str] = Field(None, description="Optional domain code")
     enabled: bool = Field(True, description="Whether collection is enabled for query and retrieval")
     is_legacy: bool = Field(False, description="Whether this is a legacy demonstration collection")
     policy: GroundingPolicyDeclaration = Field(

@@ -1,5 +1,5 @@
 """
-Operational CLI for the SEBI Regulatory Intelligence Platform dynamic ingestion pipeline.
+Operational CLI for Citenza's document ingestion pipeline.
 
 Commands:
     register   Register a regulatory PDF URL for background ingestion
@@ -368,25 +368,8 @@ def cmd_edges_revoke(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_edges_reconcile_baseline(args: argparse.Namespace) -> int:
-    """Idempotently reconcile baseline CSCRF edges."""
-    from app.schemas.graph import GraphEdge
-    from app.schemas.cscrf_graph_data import VERIFIED_CSCRF_EDGES_DATA
-    factory = get_factory(args.database_url)
-    edge_repo = factory.get_graph_edge_repository()
-
-    baseline_edges = [GraphEdge(**e) for e in VERIFIED_CSCRF_EDGES_DATA]
-    res = edge_repo.reconcile_baseline_edges(
-        baseline_edges=baseline_edges,
-        allow_overwrite=args.allow_overwrite,
-    )
-    print("Baseline edges reconciled:")
-    print(json.dumps(res, indent=2))
-    return 0
-
-
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Operational CLI for SEBI ingestion pipeline.")
+    parser = argparse.ArgumentParser(description="Operational CLI for Citenza document ingestion.")
     parser.add_argument("--database-url", type=str, default=None, help="Database URL override.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -482,11 +465,6 @@ def main() -> int:
     p_ev.add_argument("--rationale", required=True)
     p_ev.add_argument("--reviewer-name", default=None)
     p_ev.set_defaults(func=cmd_edges_revoke)
-
-    # edges-reconcile-baseline
-    p_rb = subparsers.add_parser("edges-reconcile-baseline", help="Reconcile 9 verified CSCRF baseline edges.")
-    p_rb.add_argument("--allow-overwrite", action="store_true")
-    p_rb.set_defaults(func=cmd_edges_reconcile_baseline)
 
     args = parser.parse_args()
     return args.func(args)

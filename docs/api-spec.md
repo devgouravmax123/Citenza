@@ -106,50 +106,46 @@ Returns current guest session status, upload quota, and remaining time.
 
 ## 5. Collections & Ingestion
 
-### `GET /api/v1/collections`
-Lists collections accessible to the user (all public demo collections plus private collections in the active workspace).
-- **Auth:** Optional Bearer Token
+### `GET /api/v1/workspaces/{workspace_id}/collections`
+Lists private collections in the requested workspace. New workspaces return an empty list.
+- **Auth:** Bearer token for a workspace member with read access.
 - **Response (HTTP 200 OK):**
   ```json
   [
     {
-      "id": "general_synthetic",
-      "name": "Acme Technical & Infrastructure Handbook",
-      "description": "General corporate technical handbook and infrastructure guidelines.",
+      "id": "engineering_playbooks",
+      "workspace_id": "8f2a1b3c-4d5e-6f7a-8b9c-0d1e2f3a4b5c",
+      "name": "Engineering Operations Playbooks",
+      "description": "Internal SRE operational playbooks and architecture designs.",
       "policy_name": "general_static",
-      "is_system": true,
-      "document_count": 3
-    },
-    {
-      "id": "cisa_playbooks",
-      "name": "CISA Incident Response Playbooks",
-      "description": "CISA Cybersecurity Incident and Vulnerability Response Playbooks.",
-      "policy_name": "general_static",
-      "is_system": true,
-      "document_count": 1
+      "enforce_regulatory_graph": false,
+      "is_system": false,
+      "is_public": false,
+      "created_at": "2026-11-17T16:00:00Z",
+      "updated_at": "2026-11-17T16:00:00Z"
     }
   ]
   ```
 
-### `POST /api/v1/collections`
-Creates a new custom collection in the active workspace.
-- **Auth:** Bearer Token
+### `POST /api/v1/workspaces/{workspace_id}/collections`
+Creates a private collection in the requested workspace.
+- **Auth:** Bearer token for a workspace owner or admin.
 - **Request Body:**
   ```json
   {
-    "collection_id": "engineering_playbooks",
+    "id": "engineering_playbooks",
     "name": "Engineering Operations Playbooks",
     "description": "Internal SRE operational playbooks and architecture designs."
   }
   ```
 
-### `POST /api/v1/collections/{collection_id}/upload`
-Streams an arbitrary PDF document into the collection for automated ingestion.
-- **Auth:** Bearer Token or Guest Token
+### `POST /api/v1/workspaces/{workspace_id}/collections/{collection_id}/upload`
+Uploads a document to a private collection for background indexing.
+- **Auth:** Bearer token for a workspace member with upload access.
 - **Content-Type:** `multipart/form-data`
 - **Form Fields:**
-  - `file`: PDF binary (up to 30 MiB)
-  - `title`: Document title
+  - `file`: Document binary. Supported formats and size depend on the deployment.
+  - `title`: Optional document title.
 - **Response (HTTP 202 Accepted):**
   ```json
   {
@@ -166,7 +162,7 @@ Streams an arbitrary PDF document into the collection for automated ingestion.
 
 ### `POST /api/v1/query`
 Submits a natural-language research question scoped to a collection.
-- **Auth:** Optional for public collections; required for private collections.
+- **Hosted auth:** Bearer token for a registered user or temporary guest with access to the collection.
 - **Request Body:**
   ```json
   {

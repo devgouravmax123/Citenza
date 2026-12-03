@@ -203,7 +203,7 @@ class BackupQuiescenceLock:
 
 class BackupService:
     """
-    Coordinates atomic snapshots and restorations of the SEBI RAG platform.
+    Coordinates atomic snapshots and restorations of the Citenza workspace.
     """
 
     def __init__(
@@ -466,7 +466,7 @@ class BackupService:
         extract_root = Path(target_dir)
         extract_root.mkdir(parents=True, exist_ok=True)
 
-        temp_extract = Path(tempfile.mkdtemp(prefix="sebi_restore_"))
+        temp_extract = Path(tempfile.mkdtemp(prefix="citenza_restore_"))
         try:
             # 2. Unpack tarball with safe member extraction and path traversal validation
             with tarfile.open(archive, "r:gz") as tar:
@@ -597,7 +597,7 @@ class BackupService:
         except (FileNotFoundError, subprocess.SubprocessError):
             pass
 
-        # Attempt 2: If running alongside Docker container 'sebi-rag-postgres' or 'sebi-pgvector-test'
+        # Attempt 2: Try known local PostgreSQL containers
         for container_name in ("sebi-rag-postgres", "sebi-pgvector-test"):
             try:
                 docker_cmd = [
@@ -626,7 +626,7 @@ class BackupService:
         metadata.reflect(bind=engine)
         from sqlalchemy.schema import CreateTable
         with open(output_path, "w", encoding="utf-8") as f:
-            f.write(f"-- SEBI Platform Automated Table Dump: {datetime.now(timezone.utc).isoformat()}\n")
+            f.write(f"-- Citenza Automated Table Dump: {datetime.now(timezone.utc).isoformat()}\n")
             f.write("CREATE EXTENSION IF NOT EXISTS vector;\n")
             with engine.connect() as conn:
                 for table_name, table_obj in metadata.tables.items():
@@ -686,7 +686,7 @@ class BackupService:
         except (FileNotFoundError, subprocess.SubprocessError):
             pass
 
-        # Attempt 2: If running alongside Docker container 'sebi-rag-postgres' or 'sebi-pgvector-test'
+        # Attempt 2: Try known local PostgreSQL containers
         for container_name in ("sebi-rag-postgres", "sebi-pgvector-test"):
             try:
                 # Copy SQL dump to container and execute

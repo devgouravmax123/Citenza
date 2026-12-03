@@ -40,7 +40,7 @@ class InMemoryRateLimiter:
         Extracts and validates client IP under a trusted edge proxy architecture.
 
         Security Contract & Trust Assumptions:
-        1. In production, FastAPI (api:8000) is isolated within sebi-internal-net and NEVER
+        1. In production, FastAPI (api:8000) is isolated on the internal Docker network and NEVER
            directly reachable from external networks.
         2. Caddy terminates external TLS/HTTP and explicitly overwrites both 'X-Real-IP'
            and 'X-Forwarded-For' with '{remote_host}' using header_up directives.

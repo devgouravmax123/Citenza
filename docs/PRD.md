@@ -23,7 +23,7 @@ Citenza guarantees that every factual claim returned to the user is mechanically
 | Persona | Primary Goal | Critical Need | Platform Experience |
 | :--- | :--- | :--- | :--- |
 | **Research Analyst** | Analyze internal corporate manuals, policy drafts, or technical whitepapers. | Instant upload, automatic indexing, and accurate page-referenced citations. | Private workspace, custom collection creation, drag-and-drop PDF upload, grounded Q&A. |
-| **Operations / DevOps Lead** | Query infrastructure playbooks, incident response guides, and architectural standards. | Exact operational checklists, command snippets, and source page provenance. | Access to technical collections (e.g. `cisa_playbooks` or internal team handbooks). |
+| **Operations / DevOps Lead** | Query infrastructure playbooks, incident response guides, and architectural standards. | Exact operational checklists, command snippets, and source page provenance. | Access to technical collections (such as internal team handbooks). |
 | **Guest Researcher** | Quickly evaluate document sets and test questions without committing credentials. | Instant evaluation with automatic resource cleanup upon expiration. | Isolated Guest Session, temporary upload quota, zero-friction research. |
 | **Returning Researcher** | Audit past findings, review previous Q&A sessions, and export citations. | Persistent, workspace-isolated query history and citation ledgers. | Query history drawer, session revisitation, and citation verification logs. |
 | **Platform Administrator** | Maintain demonstration collections, inspect ingestion queues, and audit health. | Administrative APIs, job status telemetry, and snapshot publication control. | Admin endpoints (`/api/v1/admin/*`), worker procedure inspection, and system metrics. |
@@ -79,7 +79,7 @@ flowchart TD
 - **FR-COLLECT-2 (PDF Upload Streaming):** Accept multipart PDF uploads up to 30 MiB, validate `%PDF-` magic bytes, calculate SHA-256 digests, and stream to Backblaze B2 storage.
 - **FR-COLLECT-3 (Deduplication):** Idempotently handle duplicate document uploads within a collection matching existing SHA-256 hashes.
 - **FR-COLLECT-4 (Durable Job Enqueueing):** Enqueue ingestion tasks in PostgreSQL with initial status `queued`.
-- **FR-COLLECT-5 (Demonstration Collections):** Provide public, read-only system collections (`general_synthetic`, `cisa_playbooks`, `demo_finops`) for immediate exploration and verification.
+- **FR-COLLECT-5 (Private Guest Collections):** Start guest workspaces with no collections. Guests can create a collection and upload their own documents within the session quota.
 
 ### 4.3. Document Processing Pipeline (INGEST)
 - **FR-INGEST-1 (Text Extraction):** Extract text and page layout using PyMuPDF, recording text density quality.

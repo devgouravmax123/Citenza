@@ -107,7 +107,7 @@ class RegulatorySupersessionPolicy(RelationshipPolicy):
 
 class PassthroughPolicy(RelationshipPolicy):
     """
-    Passthrough relationship policy for general, static document collections (e.g. cisa_playbooks).
+    Passthrough relationship policy for general, static document collections.
     Does not instantiate, load, query, or traverse any regulatory relationship graph.
     Assigns RegulatoryStatus.INFORMATIONAL without legal currency assertions.
     """
@@ -317,7 +317,7 @@ def resolve_relationship_and_temporal_policies(
     if not cid:
         raise ValueError("collection_id must be a non-empty string for policy resolution")
 
-    if policy.policy_type == GroundingPolicyType.SEBI_CSCRF_STRICT:
+    if policy.policy_type == GroundingPolicyType.REGULATORY_STRICT:
         if not policy.enforce_regulatory_graph:
             raise ValueError(
                 f"Contradictory policy configuration: policy_type '{policy.policy_type.value}' "

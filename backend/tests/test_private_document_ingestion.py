@@ -868,7 +868,7 @@ def test_concurrent_publication_lock_contention_is_retryable(tmp_path):
     assert snapshot_manifest.exists()
 
 
-def test_live_retrieval_service_private_collection_search(client: TestClient, db_session, tmp_path):
+def test_live_retrieval_service_private_collection_search(client: TestClient, db_session, tmp_path, monkeypatch):
     """
     Fix 6 Regression Test:
     Executes a private collection query end-to-end with the real RetrievalService
@@ -979,6 +979,11 @@ def test_live_retrieval_service_private_collection_search(client: TestClient, db
             retrieval_mode=settings.retrieval_mode,
         )
         app.dependency_overrides[get_retrieval_service] = lambda: real_retrieval_service
+
+        def legacy_scope_check(*args, **kwargs):
+            pytest.fail("Private general collections should use their own document evidence.")
+
+        monkeypatch.setattr("app.api.v1.query.evaluate_query_collection_scope", legacy_scope_check)
 
         # 4. Query published private collection with real retrieval
         pub_resp = client.post(

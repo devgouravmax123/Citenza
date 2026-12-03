@@ -1,5 +1,5 @@
 """
-Application configuration management for the SEBI Regulatory Intelligence Platform.
+Application configuration management for Citenza.
 Supports environment-based configuration, secure defaults, and database URL parsing
 without exposing secrets in exceptions or logs.
 """

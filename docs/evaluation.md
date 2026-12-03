@@ -95,7 +95,7 @@ For CISA Q10, the expected answer must preserve that the page 3 overview describ
 
 ### Pinned SEBI archive and semantic review
 
-Run `python -m evaluation.sebi_pin --lexical` with `PYTHONPATH=backend` to verify the 32 original SEBI labels and their snapshot from local Git history. This preserves the labeled historical text, pages and chunk IDs for offline evaluation. The archived dense files are unavailable, and SEBI material is excluded from the live evaluator's outbound fixture list.
+Run `python -m evaluation.legacy_regulatory_pin --lexical` with `PYTHONPATH=backend` to verify the 32 original SEBI labels and their snapshot from local Git history. This preserves the labeled historical text, pages and chunk IDs for offline evaluation. The archived dense files are unavailable, and SEBI material is excluded from the live evaluator's outbound fixture list.
 
 To reproduce the 47-case offline baseline, set `PYTHONPATH=backend`, `APP_ENV=test`, `RETRIEVAL_MODE=lexical_only` and `SYNTHESIS_PROVIDER=mock`, then run `python -m evaluation.phase3_quality --suite canonical --split all --mock-api --output <local-report-path>`. Phase 5A reproduced BM25 Recall@5 of 96.8%, 100% abstention recall, 88.9% abstention precision and answerable coverage of 29/31. All 52 rendered citations passed the mechanical check.
 

@@ -4,6 +4,7 @@ from pathlib import Path
 from app.schemas.document import ChunkRecord, DocumentRecord
 from app.retrieval.tokenizer import tokenize_text
 from app.retrieval.bm25 import BM25Index
+from app.schemas.retrieval import RetrievalFilter
 from app.retrieval.service import RetrievalService
 
 
@@ -70,6 +71,20 @@ def test_bm25_index_basic_ranking():
     assert res_rto.total_results == 1
     assert res_rto.results[0].chunk_id == "chunk_3"
     assert res_rto.results[0].page_start == 3
+
+    # Documents without scope metadata should only match unfiltered searches.
+    for filters in (
+        RetrievalFilter(regulator="SEBI"),
+        RetrievalFilter(domain="CSCRF"),
+    ):
+        assert index.search("hardware security module HSM", filters=filters).total_results == 0
+
+    labeled_document = doc_a.model_copy(update={"regulator": "ACME", "domain": "OPERATIONS"})
+    labeled_index = BM25Index().build_from_chunks(chunks, documents={"doc_a": labeled_document})
+    assert labeled_index.search(
+        "hardware security module HSM",
+        filters=RetrievalFilter(regulator="acme", domain="operations"),
+    ).total_results == 2
 
 
 def test_bm25_stable_tie_breaking():

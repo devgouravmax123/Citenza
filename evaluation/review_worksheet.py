@@ -3,7 +3,7 @@ import argparse
 import csv
 from pathlib import Path
 
-from evaluation.sebi_pin import verify_pin
+from evaluation.legacy_regulatory_pin import verify_pin
 from evaluation.stage_d_dataset import StageDDatasetAdapter
 
 

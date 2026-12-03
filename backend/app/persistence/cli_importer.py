@@ -1,9 +1,9 @@
 """
-CLI entrypoint for the SEBI Regulatory Intelligence Platform corpus importer.
+CLI entrypoint for Citenza's legacy corpus importer.
 
 Usage:
     python -m app.persistence.cli_importer --dry-run
-    python -m app.persistence.cli_importer --database-url "postgresql+psycopg://user:pass@localhost:5432/sebi_rag"
+    python -m app.persistence.cli_importer --database-url "postgresql+psycopg://user:pass@localhost:5432/citenza"
     python -m app.persistence.cli_importer --all-or-nothing
 """
 import argparse
@@ -33,7 +33,7 @@ logger = logging.getLogger("importer_cli")
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Idempotent corpus importer for SEBI Regulatory Intelligence Platform."
+        description="Idempotent importer for legacy file-backed corpora."
     )
     parser.add_argument(
         "--database-url",
@@ -52,6 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default="data/indexes",
         help="Path to indexes directory containing dense_index.npy and meta (default: data/indexes).",
+    )
+    parser.add_argument(
+        "--domain-id",
+        help="Existing database domain ID to assign to new documents. Omit for an unclassified import.",
     )
     parser.add_argument(
         "--dry-run",
@@ -100,6 +104,7 @@ def main() -> int:
         session_factory=session_factory,
         processed_dir=args.processed_dir,
         indexes_dir=args.indexes_dir,
+        domain_id=args.domain_id,
     )
 
     try:
@@ -115,7 +120,7 @@ def main() -> int:
         print(json.dumps(stats.to_dict(), indent=2))
     else:
         print("\n" + "=" * 60)
-        print("SEBI Regulatory Platform Corpus Import Summary")
+        print("Corpus import summary")
         print("=" * 60)
         print(f"Mode: {'DRY RUN (Validation only)' if args.dry_run else 'PERSISTENT IMPORT'}")
         print(f"Transaction Strategy: {'All-or-Nothing' if args.all_or_nothing else 'Per-Document Atomic'}")

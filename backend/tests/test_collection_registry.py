@@ -310,7 +310,7 @@ def test_policy_graph_consistency_enforced():
     # 1. Strict policy with graph=False must fail
     with pytest.raises(ValueError) as exc1:
         GroundingPolicyDeclaration(
-            policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT,
+            policy_type=GroundingPolicyType.REGULATORY_STRICT,
             enforce_regulatory_graph=False,
         )
     assert "requires enforce_regulatory_graph=True" in str(exc1.value)

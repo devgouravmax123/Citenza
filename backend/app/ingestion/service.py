@@ -276,8 +276,8 @@ class IngestionService:
                     sha256=sha256_hash,
                     pdf_path=str(path),
                     extraction_status="extracted",
-                    regulator=metadata_input.get("regulator", "SEBI"),
-                    domain=metadata_input.get("domain", "CSCRF"),
+                    regulator=metadata_input.get("regulator"),
+                    domain=metadata_input.get("domain"),
                     collection_id=coll_id,
                 )
             except Exception as e:

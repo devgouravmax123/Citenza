@@ -1,5 +1,5 @@
 """
-SQLAlchemy 2.x declarative models for the SEBI Regulatory Intelligence Platform.
+SQLAlchemy 2.x declarative models for Citenza.
 
 Implements normalized persistence for:
 1. Regulators and regulatory domains (taxonomy).
@@ -43,10 +43,10 @@ class Base(DeclarativeBase):
 
 
 class RegulatorModel(Base):
-    """Official regulatory authority (e.g., SEBI, RBI, IRDAI)."""
+    """Issuing authority for a regulatory document."""
     __tablename__ = "regulators"
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # 'SEBI', 'RBI'
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     country: Mapped[str] = mapped_column(String(3), nullable=False, default="IND")
     official_portal_url: Mapped[str] = mapped_column(Text, nullable=False)
@@ -62,14 +62,14 @@ class RegulatorModel(Base):
 
 
 class RegulatoryDomainModel(Base):
-    """Regulatory framework domain (e.g., CSCRF, LODR, ICDR)."""
+    """Regulatory framework or subject area."""
     __tablename__ = "regulatory_domains"
 
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # 'SEBI_CSCRF', 'SEBI_LODR'
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
     regulator_id: Mapped[str] = mapped_column(
         String(32), ForeignKey("regulators.id", ondelete="RESTRICT"), nullable=False
     )
-    code: Mapped[str] = mapped_column(String(32), nullable=False)  # 'CSCRF'
+    code: Mapped[str] = mapped_column(String(32), nullable=False)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -95,7 +95,7 @@ class RegulatoryDocumentModel(Base):
     """
     __tablename__ = "regulatory_documents"
 
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # 'sebi_cscrf_2024_113'
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
     workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     collection_id: Mapped[str] = mapped_column(String(100), nullable=False)
     domain_id: Mapped[Optional[str]] = mapped_column(
@@ -156,7 +156,7 @@ class DocumentVersionModel(Base):
     """
     __tablename__ = "document_versions"
 
-    id: Mapped[str] = mapped_column(String(96), primary_key=True)  # 'sebi_cscrf_2024_113_v1'
+    id: Mapped[str] = mapped_column(String(96), primary_key=True)
     document_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("regulatory_documents.id", ondelete="CASCADE"), nullable=False
     )
@@ -200,7 +200,7 @@ class ProvisionModel(Base):
     """
     __tablename__ = "provisions"
 
-    id: Mapped[str] = mapped_column(String(96), primary_key=True)  # 'sebi_cscrf_2024_113_clause_6_11'
+    id: Mapped[str] = mapped_column(String(96), primary_key=True)
     document_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("regulatory_documents.id", ondelete="CASCADE"), nullable=False
     )
@@ -230,7 +230,7 @@ class ChunkModel(Base):
     """
     __tablename__ = "chunks"
 
-    id: Mapped[str] = mapped_column(String(96), primary_key=True)  # 'sebi_cscrf_2024_113_p80_67'
+    id: Mapped[str] = mapped_column(String(96), primary_key=True)
     version_id: Mapped[str] = mapped_column(
         String(96), ForeignKey("document_versions.id", ondelete="CASCADE"), nullable=False
     )

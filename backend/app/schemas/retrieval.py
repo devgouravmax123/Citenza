@@ -10,8 +10,8 @@ class RetrievalFilter(BaseModel):
     Optional filter criteria for multi-domain regulatory retrieval.
     Applied consistently to BM25 and dense retrieval before fusion.
     """
-    regulator: Optional[str] = Field(None, description="Regulator authority code (e.g. 'SEBI')")
-    domain: Optional[str] = Field(None, description="Regulatory framework domain (e.g. 'CSCRF', 'LODR')")
+    regulator: Optional[str] = Field(None, description="Regulator authority code")
+    domain: Optional[str] = Field(None, description="Regulatory framework domain")
     document_id: Optional[str] = Field(None, description="Filter to a specific circular/document ID")
     start_date: Optional[str] = Field(None, description="Earliest issue_date in YYYY-MM-DD")
     end_date: Optional[str] = Field(None, description="Latest issue_date in YYYY-MM-DD")

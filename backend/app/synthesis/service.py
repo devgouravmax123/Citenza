@@ -1,5 +1,5 @@
 """
-Synthesis orchestrator service for the SEBI Regulatory Intelligence Platform (Phase 8E).
+Synthesis orchestrator service for Citenza.
 
 Coordinates:
 1. Converting verified SafetyGate / Retrieval candidates into bounded SynthesisInput.
@@ -21,6 +21,7 @@ from app.schemas.synthesis import (
     ClaimCitation,
     UnresolvedSubquestion,
 )
+from app.schemas.manifest import GroundingPolicyType
 from app.schemas.safety_gate import ValidatedExcerptItem, AnswerDisposition
 from app.synthesis.provider import (
     SynthesisProvider,
@@ -179,7 +180,7 @@ class SynthesisService:
         Rule:
         - If disposition is CONTROLLED_ABSTENTION or REJECTED_UNSAFE, or if zero excerpts exist,
           synthesis is NOT called; a safe abstention output is returned immediately.
-        - policy_type must be explicitly provided and valid (e.g. sebi_cscrf_strict, general_static).
+        - policy_type must be a supported grounding policy.
           Missing, empty, or unrecognized policy fails closed safely.
         """
         # 1. Safety Gate Pre-Check: Do NOT call provider if gate abstained or rejected
@@ -209,7 +210,7 @@ class SynthesisService:
             )
 
         norm_policy = policy_type.strip().lower()
-        if norm_policy not in ("sebi_cscrf_strict", "general_static"):
+        if norm_policy not in (GroundingPolicyType.REGULATORY_STRICT, GroundingPolicyType.GENERAL_STATIC):
             logger.error("Synthesis rejected: unsupported policy_type '%s' (fail-closed)", policy_type)
             return SynthesisOutput(
                 status=SynthesisStatus.ABSTAINED,

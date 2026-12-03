@@ -218,8 +218,8 @@ class ManifestIngestionRunner:
                 "effective_date": doc_item.effective_date,
                 "document_type": doc_item.document_type,
                 "source_url": doc_item.source_url or f"file://{resolved_pdf.as_posix()}",
-                "regulator": manifest.regulator or "SEBI",
-                "domain": manifest.domain or "CSCRF",
+                "regulator": manifest.regulator,
+                "domain": manifest.domain,
                 "collection_id": manifest.collection_id,
             }
             if doc_item.metadata:

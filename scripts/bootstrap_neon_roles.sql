@@ -1,5 +1,5 @@
 -- =============================================================================
--- SEBI RAG Assistant - Neon PostgreSQL Security & Role Bootstrap Script
+-- Citenza - PostgreSQL role bootstrap for the existing deployment
 -- =============================================================================
 -- Target Environment: Neon Serverless PostgreSQL (PostgreSQL 16)
 -- Execution Role: neondb_owner (Project Owner / Tenant Admin)

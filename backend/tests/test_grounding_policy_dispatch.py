@@ -62,7 +62,7 @@ def mock_sebi_manifest() -> CollectionManifest:
         description="Authoritative SEBI CSCRF regulatory circulars.",
         enabled=True,
         policy=GroundingPolicyDeclaration(
-            policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT,
+            policy_type=GroundingPolicyType.REGULATORY_STRICT,
             enforce_regulatory_graph=True,
             enforce_verbatim_citation=True,
             enforce_retrieval_binding=True,

@@ -20,8 +20,8 @@ def test_successful_pdf_ingestion(temp_service: IngestionService, tmp_path: Path
     pdf_path = create_synthetic_pdf(tmp_path / "doc1.pdf", [p1, p2])
 
     metadata = {
-        "document_id": "sebi_synth_001",
-        "circular_number": "SEBI/HO/2026/01",
+        "document_id": "operations_guide",
+        "circular_number": "OPS/2026/01",
         "title": "Synthetic Circular on Compliance",
         "department": "Integrated Surveillance",
         "issue_date": "2026-01-10",
@@ -32,14 +32,16 @@ def test_successful_pdf_ingestion(temp_service: IngestionService, tmp_path: Path
     result = temp_service.ingest_pdf(pdf_path, metadata)
 
     assert result.status == "success"
-    assert result.document_id == "sebi_synth_001"
+    assert result.document_id == "operations_guide"
     assert result.page_count == 2
     assert result.chunk_count >= 1
     assert result.document is not None
     assert result.document.title == "Synthetic Circular on Compliance"
+    assert result.document.regulator is None
+    assert result.document.domain is None
 
     # Verify persisted files
-    doc_dir = temp_service.processed_dir / "sebi_synth_001"
+    doc_dir = temp_service.processed_dir / "operations_guide"
     assert (doc_dir / "document.json").exists()
     assert (doc_dir / "pages.json").exists()
     assert (doc_dir / "chunks.json").exists()
@@ -48,7 +50,7 @@ def test_successful_pdf_ingestion(temp_service: IngestionService, tmp_path: Path
     # Verify manifest entry
     with open(temp_service.manifest_path, "r", encoding="utf-8") as f:
         manifest = json.load(f)
-    assert "sebi_synth_001" in manifest["documents"]
+    assert "operations_guide" in manifest["documents"]
     assert result.sha256 in manifest["sha256_index"]
 
 
@@ -56,7 +58,7 @@ def test_duplicate_pdf_detection_same_doc_id(temp_service: IngestionService, tmp
     """Test re-ingesting the exact same document ID and content reports 'duplicate' status idempotently."""
     pdf_path = create_synthetic_pdf(tmp_path / "doc_repeat.pdf", ["Exact duplicate content on page 1."])
     metadata = {
-        "document_id": "sebi_repeat_001",
+        "document_id": "repeated_doc",
         "title": "Repeat Document",
         "source_url": "https://example.gov.in/repeat.pdf",
     }

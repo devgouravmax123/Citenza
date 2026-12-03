@@ -37,10 +37,10 @@ from app.synthesis.provider import (
     SynthesisUnavailableError,
     SynthesisMalformedOutputError,
 )
+from app.synthesis.prompt_builder import clean_prompt_passage_text
 from app.synthesis.groq_provider import (
     GroqSynthesisProvider,
     _sanitize_error_message,
-    _clean_prompt_passage_text,
 )
 from app.synthesis.service import SynthesisService, _create_default_provider
 from app.core.config import Settings
@@ -719,14 +719,14 @@ def test_22_missing_metadata_handled_gracefully():
     assert "Title:" not in prompt
 
 
-# 23. Direct unit test of _clean_prompt_passage_text for Annexure-B and main body headers
-def test_23_clean_prompt_passage_text_removes_running_headers():
+# 23. Direct unit test of clean_prompt_passage_text for Annexure-B and main body headers
+def test_23clean_prompt_passage_text_removes_running_headers():
     # Annexure-B running header
     sample_annexure_b = (
         "3.3. Any other specific item(s) CSCRF Annexure-B Page 146 of 205 Version 1.0 "
         "4. Methodology/ Audit approach (audit subject identification, pre-audit planning)"
     )
-    cleaned_annexure_b = _clean_prompt_passage_text(sample_annexure_b)
+    cleaned_annexure_b = clean_prompt_passage_text(sample_annexure_b)
     assert "CSCRF Annexure-B Page 146 of 205 Version 1.0" not in cleaned_annexure_b
     assert (
         cleaned_annexure_b
@@ -737,7 +737,7 @@ def test_23_clean_prompt_passage_text_removes_running_headers():
     sample_main_body = (
         "Perform Hotwash CSCRF Page 152 of 205 Version 1.0 Part IV: CSCRF Annexures and References"
     )
-    cleaned_main_body = _clean_prompt_passage_text(sample_main_body)
+    cleaned_main_body = clean_prompt_passage_text(sample_main_body)
     assert "CSCRF Page 152 of 205 Version 1.0" not in cleaned_main_body
     assert cleaned_main_body == "Perform Hotwash Part IV: CSCRF Annexures and References"
 
@@ -746,7 +746,7 @@ def test_23_clean_prompt_passage_text_removes_running_headers():
         "Start text. CSCRF Annexure-A Page 133 of 205 Version 1.0 Middle text. "
         "CSCRF Annexure-A Page 134 of 205 Version 1.0 End text."
     )
-    cleaned_multi = _clean_prompt_passage_text(sample_multi)
+    cleaned_multi = clean_prompt_passage_text(sample_multi)
     assert cleaned_multi == "Start text. Middle text. End text."
 
 
@@ -761,7 +761,7 @@ def test_24_substantive_titles_clauses_deadlines_survive_cleaning():
         "Standard GV.OC.S2: Deadline 30 days. Management response required.\n"
         "Compliance score: 98.5%."
     )
-    cleaned = _clean_prompt_passage_text(text_with_substantive_data)
+    cleaned = clean_prompt_passage_text(text_with_substantive_data)
     # Entire substantive text must survive identically
     assert cleaned == text_with_substantive_data
     assert "Annexure-B: Cyber Audit Report Format" in cleaned
@@ -780,7 +780,7 @@ def test_25_annexure_k_table_content_survives():
         "Formula Target Implementation Evidence Weightage Self-assessment score Auditor comments w.r.t. cyber audit (for MIIs) "
         "2. VAPT report and its closure report. 3. Time taken to close the identified vulnerabilities."
     )
-    cleaned = _clean_prompt_passage_text(raw_annexure_k_with_header)
+    cleaned = clean_prompt_passage_text(raw_annexure_k_with_header)
     assert "CSCRF Annexure-K Page 166 of 205 Version 1.0" not in cleaned
     assert "18% S No Measure ID Goal/Objective Measure" in cleaned
     assert "VAPT report and its closure report." in cleaned
@@ -831,4 +831,4 @@ def test_27_similar_non_matching_text_preserved():
         "CSCRF Annexure-B Page 146 Version 1.0",  # missing "of <total>"
     ]
     for case in non_matching_cases:
-        assert _clean_prompt_passage_text(case) == case
+        assert clean_prompt_passage_text(case) == case

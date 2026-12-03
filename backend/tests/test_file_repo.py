@@ -86,7 +86,7 @@ class TestFileRepositoryErrorHandling:
             repo.list_all_edges()
 
     def test_graph_edge_repository_invalid_edge_schema_raises_error(self, tmp_path: Path):
-        graph_file = tmp_path / "cscrf_graph.json"
+        graph_file = tmp_path / "relationship_graph.json"
         # Edge with invalid relationship type
         invalid_edge = [
             {

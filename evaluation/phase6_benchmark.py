@@ -23,7 +23,7 @@ from app.retrieval.query_plan import plan_query
 from app.retrieval.service import RetrievalService, SnapshotGeneration
 from app.schemas.document import ChunkRecord, DocumentRecord, PageContent
 from app.schemas.retrieval import RetrievalFilter
-from evaluation.sebi_pin import verify_pin
+from evaluation.legacy_regulatory_pin import verify_pin
 from evaluation.stage_d_benchmark import StageDBenchmarkRunner
 
 K = (1, 3, 5, 10)

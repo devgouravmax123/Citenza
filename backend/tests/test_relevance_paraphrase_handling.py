@@ -206,7 +206,7 @@ def test_g_sebi_regression_queries_unaffected():
     )
     q_sebi = "What compliance deadline extension was announced in circular 2025/096?"
     rel, intent, assessments = filter_relevant_candidates(
-        q_sebi, [sebi_chunk], policy_type=GroundingPolicyType.SEBI_CSCRF_STRICT
+        q_sebi, [sebi_chunk], policy_type=GroundingPolicyType.REGULATORY_STRICT
     )
     assert len(rel) == 1
     assert assessments[0].is_relevant is True

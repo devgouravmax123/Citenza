@@ -4,7 +4,7 @@ React 19 + TypeScript + Vite + Tailwind CSS interface for Citenza: Your document
 
 ## Prerequisites
 - Node.js `v20+` / npm `10+`
-- FastAPI backend running at `http://127.0.0.1:8000` (PostgreSQL test database with migrations 0001–0007 applied)
+- FastAPI backend running at `http://127.0.0.1:8000` with the current database migrations applied
 
 ## Local Development Setup
 
@@ -31,7 +31,7 @@ React 19 + TypeScript + Vite + Tailwind CSS interface for Citenza: Your document
    ```bash
    npm test
    ```
-   Executes all 37 unit and component tests (presentation, collection selector, and multi-tenant workspace/auth tests).
+   Executes the frontend unit and component tests.
 
 5. **Build production bundle:**
    ```bash
@@ -41,10 +41,10 @@ React 19 + TypeScript + Vite + Tailwind CSS interface for Citenza: Your document
 
 ---
 
-## Multi-Tenant Features & UI Workflows (Milestone 9)
+## Workspace workflows
 
 ### 1. Authentication & Session State
-- **Anonymous Access**: Public demo collections (`general_synthetic`, `cisa_playbooks`) remain queryable without signing in.
+- **Guest access**: A temporary guest workspace starts empty. Create a collection and upload documents to try research within the session limits.
 - **Sign In / Sign Up**: Click "Sign In" or "Sign Up" in the header to open the auth modal. Passwords require at least 8 characters.
 - **Session Restoration**: Authenticated sessions are restored via `GET /api/v1/auth/me`. If a token expires or becomes invalid, local session state is cleared cleanly.
 - **Logout**: Discards client-side tokens and notifies `POST /api/v1/auth/logout`.
@@ -57,12 +57,12 @@ React 19 + TypeScript + Vite + Tailwind CSS interface for Citenza: Your document
   - **Collections Tab**: Lists private collections in the selected workspace and allows owners/admins to create new private collections.
 
 ### 3. Collection Selection & Querying
-- The collection dropdown displays both public/demo collections and authorized private collections belonging to the active workspace.
+- The collection dropdown lists the collections available in the active workspace.
 - Private collection queries automatically include the bearer token in the `Authorization` header.
 - Answers, citations, and abstention reasons are rendered according to the collection's grounding policy.
 
 ### 4. Persistent Query History
-- Click "📜 History" in the header to open the history drawer.
+- Open Research History from the sidebar to review saved questions.
 - Shows chronological paginated past queries with disposition labels and verified excerpt counts.
 - Click any past query to inspect stored answer text, summary narrative, and citations.
 - "Run Query Again" allows replaying any historical query directly into the search interface.
@@ -73,5 +73,5 @@ React 19 + TypeScript + Vite + Tailwind CSS interface for Citenza: Your document
 ## Known Limitations
 
 1. **Stateless JWT Logout**: Backend tokens remain valid until expiration; client-side logout clears local tokens immediately.
-2. **Private Document Ingestion**: Document upload/ingestion for newly created private collections is decoupled from the web UI and requires backend worker processing.
+2. **Private Document Ingestion**: Files uploaded from Collections & Documents become searchable after the background worker publishes the index.
 3. **In-Memory Rate Limiting**: The public query endpoint is rate-limited per backend instance.

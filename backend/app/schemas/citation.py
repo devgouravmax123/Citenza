@@ -1,5 +1,5 @@
 """
-Data schemas for citation and claim validation in SEBI CSCRF Regulatory Q&A.
+Data schemas for citation and claim validation in document research.
 """
 from enum import Enum
 from typing import List, Dict, Optional, Any

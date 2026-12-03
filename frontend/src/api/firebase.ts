@@ -60,12 +60,8 @@ export function getFirebaseAuth(): Auth | null {
  * Returns ActionCodeSettings with an authorized application return URL.
  */
 function getActionCodeSettings(): ActionCodeSettings {
-  const origin = typeof window !== 'undefined' && window.location?.origin
-    ? window.location.origin
-    : 'https://sebi-circular-rag-assistant.vercel.app';
-
   return {
-    url: origin,
+    url: window.location.origin,
     handleCodeInApp: true,
   };
 }

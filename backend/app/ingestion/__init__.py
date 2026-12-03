@@ -40,7 +40,6 @@ __all__ = [
     "compute_sha256",
     "IngestionService",
     "IngestionResult",
-    "SEBI_CSCRF_CORPUS",
     "SecurePDFDownloader",
     "DownloadResult",
     "DownloadSecurityError",

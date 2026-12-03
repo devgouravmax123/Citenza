@@ -1,5 +1,5 @@
 """
-Grounded evidence and regulatory status data schemas for SEBI CSCRF.
+Grounded evidence and regulatory status data schemas for document research.
 """
 from enum import Enum
 from typing import List, Dict, Optional, Any
