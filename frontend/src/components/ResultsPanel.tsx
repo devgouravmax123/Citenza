@@ -49,8 +49,10 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
   const sourcesId = useId();
   const excerpts = response?.verified_excerpts ?? [];
   const status = response?.synthesis_status ?? '';
-  const fallbackIndex = status === 'UNSUPPORTED_CLAIMS_REJECTED'
-    ? excerpts.findIndex(excerpt => excerpt.excerpt_text.trim()) : -1;
+  const answerUnverified = status === 'ABSTAINED' || status === 'UNSUPPORTED_CLAIMS_REJECTED';
+  const hasRelatedExcerpts = answerUnverified && excerpts.length > 0;
+  const fallbackIndex = hasRelatedExcerpts
+    ? excerpts.findIndex(excerpt => excerpt.excerpt_text.trim().split(/\s+/).length >= 6) : -1;
   const fallback = excerpts[fallbackIndex];
   const sourcesOpen = sourcesPreference ?? !fallback;
   useLayoutEffect(() => {
@@ -82,14 +84,15 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
   const claims = response.claim_citations ?? [];
   const withheld = ['ABSTAINED', 'PROVIDER_FAILED', 'UNSUPPORTED_CLAIMS_REJECTED'].includes(status);
   const text = withheld ? null : response.answer_text?.trim();
-  const answerCaption = fallback ? 'Verified passage' : statusLabels[status] ?? (excerpts.length ? 'Verified excerpts' : 'Insufficient evidence');
+  const answerCaption = fallback ? 'Verified passage' : hasRelatedExcerpts ? 'Related sources'
+    : statusLabels[status] ?? (excerpts.length ? 'Verified excerpts' : 'Insufficient evidence');
   const summary = status === 'PROVIDER_FAILED' ? 'You can read the verified excerpts while the answer service recovers.'
-    : status === 'UNSUPPORTED_CLAIMS_REJECTED' ? 'Citenza couldn’t verify a direct answer.'
+    : hasRelatedExcerpts || status === 'UNSUPPORTED_CLAIMS_REJECTED' ? 'Citenza couldn’t verify a direct answer.'
     : response.abstention_reason || response.summary_narrative || 'The selected collection did not supply enough evidence.';
   const mock = Boolean(text?.includes('[MOCK SYNTHESIS') || response.synthesis_failure_reason?.includes('Mock offline mode'));
   const sources = [...excerpts, ...historical];
   const selectedIndex = activeSource !== undefined && sources[activeSource]
-    ? activeSource : claims.flatMap(claim => citationIndexes(claim, excerpts))[0] ?? 0;
+    ? activeSource : claims.flatMap(claim => citationIndexes(claim, excerpts))[0] ?? (fallback ? fallbackIndex : 0);
   const selected = sources[selectedIndex];
   const hasSources = sources.length > 0;
   const canPreview = (excerpt: ValidatedExcerptItem) => Boolean(

@@ -1,6 +1,49 @@
 """Closed document-level question forms and evidence cues shared by both query paths."""
 import re
 
+from app.retrieval.tokenizer import tokenize_text
+
+_DEFINITION_REQUEST = re.compile(
+    r"(?:what (?:is|are) |define |state |give (?:me )?the definition of )"
+    r"(?:the |an? )?(?P<topic>[\w’' -]{2,90})[?.!]*", re.I,
+)
+_MEANING_REQUEST = re.compile(r"what does (?P<topic>[\w’' -]{2,90}) mean[?.!]*", re.I)
+_TOPIC_QUALIFIER = re.compile(
+    r"\b(?:in|from|for|on|with|without|under|about|according|and|or|if|when|unless|"
+    r"after|before|except|compared|earlier|why|how|this|that|these|those|it|they)\b", re.I,
+)
+_SETTING = re.compile(r"^(?:given|assume|suppose|let|setting|hypotheses|conditions|prerequisites)\b", re.I)
+_STATEMENT = re.compile(
+    r"\b(?:is defined as|refers to|states that|means that)\b|"
+    r"^(?:equivalently\b|there exist(?:s)?\b|(?:theorem|lemma|definition|statement)\s*:)", re.I,
+)
+
+
+def definition_topic(question: str) -> tuple[str, ...]:
+    """Match a standalone request for a term or a named result."""
+    text = question.strip()
+    match = _DEFINITION_REQUEST.fullmatch(text) or _MEANING_REQUEST.fullmatch(text)
+    if match is None or _TOPIC_QUALIFIER.search(match["topic"]):
+        return ()
+    terms = tuple(tokenize_text(match["topic"]))
+    return terms if 1 <= len(terms) <= 8 else ()
+
+
+def definition_statement(text: str, topic: tuple[str, ...]) -> bool:
+    """Recognize substantive definitional prose or a formal statement."""
+    if len(text.split()) < 6 or not re.search(r"[.!?](?:\s|$)", text):
+        return False
+    if _STATEMENT.search(text):
+        return True
+    words = tokenize_text(text)
+    if words[:1] in (["a"], ["an"], ["the"]):
+        words = words[1:]
+    return tuple(words[:len(topic)]) == topic and words[len(topic):len(topic) + 1] in (["is"], ["are"], ["means"])
+
+
+def definition_setting(text: str) -> bool:
+    return len(text.split()) >= 6 and bool(_SETTING.match(text))
+
 _DOC = (r"(?:(?:this|that|these|those|the|my|our) )?(?:(?:uploaded|selected) )?(?:(?:research|technical|scientific) )?"
         r"(?:papers?|stud(?:y|ies)|articles?|reports?|documents?|pdfs?|files?|manuals?|guides?|collection)")
 _REF = rf"(?:{_DOC}|it|this)"

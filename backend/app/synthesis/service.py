@@ -11,7 +11,7 @@ import logging
 import re
 from typing import Optional, List, Dict, Any
 
-from app.retrieval.document_intent import document_focus, evidence_priority
+from app.retrieval.document_intent import definition_statement, definition_topic, document_focus, evidence_priority
 from app.core.config import get_settings
 from app.schemas.synthesis import (
     SynthesisInput,
@@ -134,6 +134,26 @@ def _quote_requested_details(payload, needs):
     return list(claims.values())
 
 
+def _quote_definition(payload, source_context, setting_ids):
+    """Keep the original statement and its settings together if the provider abstains."""
+    topic = definition_topic(payload.query)
+    full_texts = {item.chunk_id: item.text for item in source_context}
+    complete = [item for item in payload.evidence_items if item.text == full_texts.get(item.chunk_id)]
+    settings = [item for item in complete if item.chunk_id in setting_ids]
+    if not topic or len(settings) != len(setting_ids):
+        return []
+    for item in complete:
+        text = item.text.strip()
+        if (item.chunk_id in setting_ids or not text.endswith((".", "?", "!"))
+                or not definition_statement(text, topic)):
+            continue
+        if not settings and re.match(r"^(?:equivalently|there exist(?:s)?)\b", text, re.I):
+            continue
+        return [ClaimCitation(claim_text=excerpt.text.strip(), supporting_chunk_ids=[excerpt.chunk_id])
+                for excerpt in [*settings, item]]
+    return []
+
+
 def _create_default_provider() -> SynthesisProvider:
     """Creates the default configured synthesis provider based on environment settings."""
     settings = get_settings()
@@ -193,6 +213,7 @@ class SynthesisService:
         policy_type: Optional[str] = None,
         *,
         keep_verified_claims: bool = False,
+        definition_settings: Optional[frozenset[str]] = None,
     ) -> SynthesisOutput:
         """
         Executes bounded, grounded synthesis over verified regulatory excerpts.
@@ -401,6 +422,22 @@ class SynthesisService:
             allow_partial=keep_verified_claims or (len(needs) > 1 and any(part.constrained for part in needs)),
             source_context=source_context,
         )
+        if (keep_verified_claims and definition_settings is not None
+                and (raw_output.status == SynthesisStatus.ABSTAINED
+                     or validated_output.status == SynthesisStatus.UNSUPPORTED_CLAIMS_REJECTED)):
+            quoted = _quote_definition(payload, source_context, definition_settings)
+            if quoted:
+                recovered = sanitize_and_validate_synthesis_output(
+                    output=SynthesisOutput(
+                        status=SynthesisStatus.PARTIALLY_ANSWERED,
+                        answer="\n\n".join(claim.claim_text for claim in quoted),
+                        claims=quoted,
+                    ),
+                    input_payload=payload,
+                    source_context=source_context,
+                )
+                if len(recovered.claims) == len(quoted):
+                    validated_output = recovered
         if keep_verified_claims and validated_output.status == SynthesisStatus.UNSUPPORTED_CLAIMS_REJECTED:
             quoted = _quote_requested_details(payload, needs)
             if quoted:

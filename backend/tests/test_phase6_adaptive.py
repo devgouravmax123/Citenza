@@ -7,6 +7,7 @@ from app.ingestion.chunker import TextChunker
 from app.retrieval.adaptive import search_generation
 from app.retrieval.bm25 import BM25Index
 from app.retrieval.compact import CompactIndex
+from app.retrieval.document_intent import definition_topic
 from app.retrieval.query_plan import has_equivalent_timing_evidence, plan_query
 from app.retrieval.service import OverviewScopeError, RetrievalService, SnapshotGeneration
 from app.schemas.document import ChunkRecord, DocumentRecord, PageContent
@@ -105,6 +106,40 @@ def test_selected_documents_scope_every_retrieval_pass(mode):
 
 def test_common_findings_and_conclusions_prompt_is_an_overview():
     assert plan_query('What are the key findings and conclusions?').intent == 'summary'
+
+
+def test_definition_retrieval_uses_body_passages_without_repeated_topic_words():
+    gen = _generation('tenant_a')
+    topic = 'Riesz Lemma'
+    query = 'what is riesz lemma'
+    heading = f'{topic}: Definition'
+    page = [
+        ('heading', heading),
+        ('list', 'Let Y be a proper closed subspace of Z and choose a threshold between zero and one.'),
+        ('paragraph', 'Equivalently, a unit vector stays at least that distance from Y.'),
+        ('paragraph', 'R I E S Z L E M M A'),
+    ]
+    chunks = [
+        ChunkRecord(
+            chunk_id=f'{document_id}_{index}', document_id=document_id, page_start=3, page_end=3,
+            text=text, collection_id='tenant_a', metadata={
+                'extraction_schema': 'structure_v1', 'element_type': kind,
+                'section_heading': heading, 'section_index': 2, 'chunk_index': index,
+            },
+        )
+        for document_id in ('a', 'b') for index, (kind, text) in enumerate(page)
+    ]
+    chunks.append(chunks[2].model_copy(update={
+        'chunk_id': 'next_page', 'page_start': 4, 'page_end': 4, 'text': 'Another example shows a different conclusion.',
+    }))
+    index = BM25Index().build_from_chunks(chunks, gen.documents)
+    terms = definition_topic(query)
+    assert plan_query(query).intent == 'definition'
+    assert not definition_topic('What is Riesz Lemma under a different assumption?')
+    assert not definition_topic('What is Riesz Lemma? How is it used?')
+    scoped = index.definition(query, terms, 5, RetrievalFilter(document_ids={'a', 'b'}, excluded_document_ids=['a']))
+    assert [item.chunk_id for item in scoped.results] == ['b_2', 'b_1']
+    assert not index.definition(query, terms, 5, RetrievalFilter(document_id='missing')).results
 
 
 def test_v2_chunker_preserves_verbatim_pages_and_section_identity():

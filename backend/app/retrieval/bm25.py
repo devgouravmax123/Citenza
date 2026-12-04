@@ -9,7 +9,7 @@ from collections import Counter
 
 from app.schemas.document import ChunkRecord, DocumentRecord
 from app.schemas.retrieval import RetrievalResult, RetrievalResponse, RetrievalFilter
-from app.retrieval.document_intent import document_focus, evidence_priority
+from app.retrieval.document_intent import definition_setting, definition_statement, document_focus, evidence_priority
 from app.retrieval.tokenizer import tokenize_text
 
 
@@ -186,6 +186,47 @@ class BM25Index:
                 first[chunk.document_id] = chunk
         chosen = [*first.values(), *remaining][:top_k]
         results = [self._result(chunk, rank, 0.0) for rank, chunk in enumerate(chosen, start=1)]
+        return RetrievalResponse(query=query, total_results=len(results), results=results)
+
+    def definition(
+        self, query: str, topic: tuple[str, ...], top_k: int, filters: Optional[RetrievalFilter],
+    ) -> RetrievalResponse:
+        """Find body passages on a page explicitly headed as the requested definition."""
+        headings = {topic + ("definition",), ("definition", "of") + topic,
+                    topic + ("statement",), ("statement", "of") + topic}
+        if topic[-1] in {"lemma", "theorem", "corollary", "proposition"}:
+            headings.add(topic)
+        rarest = min(topic, key=lambda term: len(self.inverted_index.get(term, ())))
+        sections = {}
+        for index in self.inverted_index.get(rarest, ()):
+            chunk = self.chunks[index]
+            meta = chunk.metadata
+            if (meta.get("extraction_schema") != "structure_v1"
+                    or not isinstance(meta.get("section_index"), int)
+                    or tuple(tokenize_text(meta.get("section_heading"))) not in headings
+                    or not _matches_filter(chunk, self.doc_metadata.get(chunk.document_id), filters)
+                    or chunk.page_start != chunk.page_end
+                    or len(re.findall(r"\b[^\W\d_]{2,}\b", chunk.text)) < 3
+                    or meta.get("element_type") in {"heading", "figure", "table"}):
+                continue
+            statement = definition_statement(chunk.text, topic)
+            setting = meta.get("element_type") == "list" or definition_setting(chunk.text)
+            # Prefer readable statements and their setup to short labels or dangling equation glyphs.
+            priority = 4 if statement and chunk.text.rstrip().endswith((".", "!", "?")) else (
+                3 if setting else 2 if statement else 1
+            )
+            section = (chunk.document_id, chunk.page_start, meta["section_index"])
+            sections.setdefault(section, []).append((priority, index))
+
+        sections = {key: passages for key, passages in sections.items()
+                    if any(priority in (2, 4) for priority, _ in passages)}
+        if not sections:
+            return RetrievalResponse(query=query, total_results=0, results=[])
+        # Keep a single section together so hypotheses cannot migrate between sources.
+        key = min(sections, key=lambda section: (-max(priority for priority, _ in sections[section]), section[1], section))
+        matches = sorted(sections[key], key=lambda row: (-row[0], row[1]))[:top_k]
+        results = [self._result(self.chunks[index], rank, float(priority))
+                   for rank, (priority, index) in enumerate(matches, start=1)]
         return RetrievalResponse(query=query, total_results=len(results), results=results)
 
     def _result(self, chunk: ChunkRecord, rank: int, score: float) -> RetrievalResult:

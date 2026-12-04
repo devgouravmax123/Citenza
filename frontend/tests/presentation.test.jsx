@@ -106,6 +106,7 @@ test('3. ResultsPanel: displays distinct synthesis status labels accurately and 
       ...baseResponse,
       answer_text: 'Tested answer for status labeling.',
       synthesis_status: status,
+      verified_excerpts: status === 'ABSTAINED' ? [] : baseResponse.verified_excerpts,
     };
 
     const html = renderToStaticMarkup(React.createElement(ResultsPanel, {
@@ -164,20 +165,37 @@ test('5. ResultsPanel: withholds interrupted synthesis and internal provider det
   assert.doesNotMatch(html, /upstream timeout|Partial text generated|Copy answer/);
 });
 
-test('ResultsPanel shows a verified source passage when no generated claims pass', () => {
+test('ResultsPanel surfaces a substantive verified passage when no answer is verified', () => {
+  for (const status of ['ABSTAINED', 'UNSUPPORTED_CLAIMS_REJECTED']) {
+    const html = renderToStaticMarkup(React.createElement(ResultsPanel, {
+      isLoading: false, error: null,
+      response: {
+        ...baseResponse,
+        answer_text: 'Generated material the source does not establish.',
+        synthesis_status: status,
+        verified_excerpts: [{ ...baseExcerpt, excerpt_text: 'Policy definition' }, baseExcerpt],
+        claim_citations: [],
+      },
+    }));
+    assert.match(html, /Verified passage/);
+    assert.match(html, /The Information Security Policy has been formulated/);
+    assert.match(html, /View source/);
+    assert.doesNotMatch(html, /Insufficient evidence|Policy definition|Generated material|direct-answer-text|Copy answer/);
+  }
+});
+
+test('ResultsPanel keeps a heading-only match under related sources', () => {
   const html = renderToStaticMarkup(React.createElement(ResultsPanel, {
     isLoading: false, error: null,
     response: {
       ...baseResponse,
-      answer_text: 'Generated material the source does not establish.',
-      synthesis_status: 'UNSUPPORTED_CLAIMS_REJECTED',
-      claim_citations: [],
+      synthesis_status: 'ABSTAINED',
+      verified_excerpts: [{ ...baseExcerpt, excerpt_text: 'Riesz Lemma: Definition' }],
     },
   }));
-  assert.match(html, /Verified passage/);
-  assert.match(html, /The Information Security Policy has been formulated/);
-  assert.match(html, /View source/);
-  assert.doesNotMatch(html, /Unsupported answer withheld|Generated material|direct-answer-text|Copy answer/);
+  assert.match(html, /Related sources/);
+  assert.match(html, /Riesz Lemma: Definition/);
+  assert.doesNotMatch(html, /direct-answer-text|verified-passage-fallback/);
 });
 
 test('6. ResultsPanel: preserves safety-gate disposition, warnings, and corpus boundary', () => {

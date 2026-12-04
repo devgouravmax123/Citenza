@@ -268,6 +268,40 @@ def test_private_research_recovers_only_verified_content(include_supported_claim
     assert "50 dollars" not in result.model_dump_json()
 
 
+@pytest.mark.parametrize("include_setting", [True, False])
+def test_definition_recovery_requires_verified_hypotheses(include_setting):
+    setting = "Let Y be a proper closed subspace of Z."
+    statement = "Equivalently, a unit vector stays at least that distance from Y."
+    provider = MagicMock()
+    provider.synthesize.return_value = SynthesisOutput(
+        status=SynthesisStatus.ABSTAINED, answer="Could not establish the answer.",
+    )
+    passages = {"statement": statement}
+    if include_setting:
+        passages["setting"] = setting
+    result = SynthesisService(provider).synthesize_answer(
+        query="what is riesz lemma",
+        verified_excerpts=[
+            ValidatedExcerptItem(
+                excerpt_id=chunk_id, source_chunk_id=chunk_id, document_id="lesson", collection_id="lab",
+                page_start=3, page_end=3, excerpt_text=text, regulatory_status=RegulatoryStatus.INFORMATIONAL,
+                status_reason="Synthetic fixture.",
+            ) for chunk_id, text in passages.items()
+        ],
+        disposition=AnswerDisposition.VERIFIED_HISTORICAL_EXCERPTS, regulatory_warnings=[],
+        collection_id="lab", policy_type="general_static", keep_verified_claims=True,
+        definition_settings=frozenset({"setting"}),
+    )
+    if include_setting:
+        assert result.status is SynthesisStatus.PARTIALLY_ANSWERED
+        assert result.answer == setting + "\n\n" + statement
+        assert [claim.citations[0].source_chunk_id for claim in result.claims] == ["setting", "statement"]
+        assert all(claim.citations[0].page_start == 3 for claim in result.claims)
+    else:
+        assert result.status is SynthesisStatus.ABSTAINED
+        assert not result.claims
+
+
 def test_5_multi_part_question_partial_support(sample_evidence):
     provider = MockSynthesisProvider()
     input_payload = SynthesisInput(

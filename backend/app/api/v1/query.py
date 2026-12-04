@@ -19,7 +19,7 @@ from app.schemas.safety_gate import (
 )
 from app.retrieval.service import RetrievalService
 from app.retrieval.snapshot_store import SnapshotIntegrityError
-from app.retrieval.document_intent import document_focus
+from app.retrieval.document_intent import definition_setting, definition_topic, document_focus
 from app.retrieval.query_plan import has_equivalent_timing_evidence, plan_query
 from app.retrieval.service import OverviewScopeError
 from app.persistence.postgres import PostgresStorageRepositoryFactory, get_api_repository_factory
@@ -532,6 +532,7 @@ def query_documents(
     if plan and plan.intent == "ambiguous" and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC:
         raise HTTPException(400, 'Specify the document or topic, or ask for a collection overview.')
     overview = private_general_collection and document_plan.intent == "summary"
+    topic = definition_topic(query) if private_general_collection and document_plan.intent == "definition" else ()
     top_k = request.top_k
     include_superseded = request.include_superseded
 
@@ -555,9 +556,16 @@ def query_documents(
     search_options = {"expand_query": True} if expand_query and isinstance(retrieval_service, RetrievalService) else {}
     retrieval_started = monotonic()
     try:
-        retrieval_response = (
-            retrieval_service.search_overview(query, resolved_cid, top_k, filters, **request_connection)
-            if overview else retrieval_service.search_hybrid(
+        definition = retrieval_service.search_definition(
+            query, topic, resolved_cid, top_k, filters, **request_connection,
+        ) if topic and isinstance(retrieval_service, RetrievalService) else None
+        matched_definition = bool(definition and definition.results)
+        if matched_definition:
+            retrieval_response = definition
+        elif overview:
+            retrieval_response = retrieval_service.search_overview(query, resolved_cid, top_k, filters, **request_connection)
+        else:
+            retrieval_response = retrieval_service.search_hybrid(
                 query=query,
                 top_k=(36 if plan.wide else 24) if plan else 50,
                 candidate_k=50,
@@ -566,7 +574,6 @@ def query_documents(
                 collection_id=resolved_cid,
                 **request_connection, **search_options,
             )
-        )
     except OverviewScopeError as exc:
         return JSONResponse(status_code=400, content={"detail": str(exc), "code": "document_scope_required"})
     except SnapshotIntegrityError:
@@ -582,7 +589,7 @@ def query_documents(
                 (monotonic() - retrieval_started) * 1000, len(retrieval_response.results), overview)
 
     # 2. Filter candidates through relevance safeguards
-    if overview:
+    if overview or matched_definition:
         relevant_results, intent, assessments = retrieval_response.results, QueryIntent.GENERAL_REQUIREMENT, []
     else:
         relevant_results, intent, assessments = filter_relevant_candidates(
@@ -930,6 +937,12 @@ def query_documents(
     if overview and document_focus(query) != "plain":
         headings = {r.chunk_id: r.metadata.get("section_heading") or "" for r in relevant_results}
         answer_service = SynthesisService(ExtractiveOverviewProvider(headings))
+    definition_options = {}
+    if matched_definition:
+        definition_options["definition_settings"] = frozenset(
+            r.chunk_id for r in relevant_results
+            if r.metadata.get("element_type") == "list" or definition_setting(r.text)
+        )
     synthesis_result = answer_service.synthesize_answer(
         query=query,
         verified_excerpts=gate_response.verified_excerpts,
@@ -939,6 +952,7 @@ def query_documents(
         collection_id=resolved_cid,
         policy_type=policy_str,
         keep_verified_claims=private_general_collection,
+        **definition_options,
     )
 
     final_resp = QueryResponse(

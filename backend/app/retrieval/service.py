@@ -1245,6 +1245,16 @@ class RetrievalService:
                 update={"document_id": next(iter(matching_ids))})
         return generation.bm25_index.overview(query, top_k, effective_filters)
 
+    def search_definition(
+        self, query: str, topic: tuple[str, ...], collection_id: str, top_k: int,
+        filters: Optional[RetrievalFilter] = None, *, db: Optional["Session"] = None,
+    ) -> RetrievalResponse:
+        cid = self._validate_collection_id(collection_id)
+        self.reload_if_stale(collection_id=cid)
+        effective_filters = self._prepare_filters_with_exclusions(cid, filters, db=db)
+        generation = self.get_active_generation(collection_id=cid)
+        return generation.bm25_index.definition(query, topic, top_k, effective_filters)
+
     def search_hybrid(
         self,
         query: str,

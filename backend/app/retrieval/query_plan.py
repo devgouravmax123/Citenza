@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
-from app.retrieval.document_intent import document_focus
+from app.retrieval.document_intent import definition_topic, document_focus
 from app.retrieval.tokenizer import tokenize_text
 
 _CLAUSES = re.compile(r"(?<=\?)\s+|[;,]?\s+and\s+(?=(?:what|how|when|which|who|where)\b)", re.I)
@@ -71,7 +71,7 @@ def plan_query(query: str) -> QueryPlan:
         intent = "conditional"
     elif _NUMBER.search(normalized):
         intent = "numeric"
-    elif re.match(r"^(?:define\b|what (?:does .+ mean|is (?:a|an)\b))", lower):
+    elif definition_topic(_FILLER.sub("", normalized)):
         intent = "definition"
     else:
         intent = "fact"
