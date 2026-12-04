@@ -116,6 +116,24 @@ def _prioritize_coverage(candidates, needs):
     return list(selected.values())
 
 
+def _quote_requested_details(payload, needs):
+    """Recover bounded verbatim candidates for explicitly checkable parts of a question."""
+    claims = {}
+    for part in (part for part in needs if part.constrained):
+        terms = set(extract_substantive_query_tokens(part.question)) - {"long", "much", "many", "quickly", "soon"}
+        if not terms:
+            continue
+        for item in payload.evidence_items:
+            for span in part.spans(item.text, source_metadata(item))[:2]:
+                if len(span) > 480 or not all(check_token_match(term, span.casefold()) for term in terms):
+                    continue
+                marker = (item.chunk_id, span)
+                claims.setdefault(marker, ClaimCitation(claim_text=span, supporting_chunk_ids=[item.chunk_id]))
+                if len(claims) >= 6:
+                    return list(claims.values())
+    return list(claims.values())
+
+
 def _create_default_provider() -> SynthesisProvider:
     """Creates the default configured synthesis provider based on environment settings."""
     settings = get_settings()
@@ -173,6 +191,8 @@ class SynthesisService:
         domain: Optional[str] = None,
         collection_id: Optional[str] = None,
         policy_type: Optional[str] = None,
+        *,
+        keep_verified_claims: bool = False,
     ) -> SynthesisOutput:
         """
         Executes bounded, grounded synthesis over verified regulatory excerpts.
@@ -222,6 +242,7 @@ class SynthesisService:
 
         settings = get_settings()
         max_chunks = settings.max_synthesis_evidence_chunks
+        keep_verified_claims = keep_verified_claims and norm_policy == GroundingPolicyType.GENERAL_STATIC
 
         # Assemble authorized evidence. Keep the full passages for checking whether a fitted excerpt lost a qualifier.
         candidates: List[SynthesisEvidenceItem] = []
@@ -377,9 +398,24 @@ class SynthesisService:
         validated_output = sanitize_and_validate_synthesis_output(
             output=raw_output,
             input_payload=payload,
-            allow_partial=len(needs) > 1 and any(part.constrained for part in needs),
+            allow_partial=keep_verified_claims or (len(needs) > 1 and any(part.constrained for part in needs)),
             source_context=source_context,
         )
+        if keep_verified_claims and validated_output.status == SynthesisStatus.UNSUPPORTED_CLAIMS_REJECTED:
+            quoted = _quote_requested_details(payload, needs)
+            if quoted:
+                recovered = sanitize_and_validate_synthesis_output(
+                    output=SynthesisOutput(
+                        status=SynthesisStatus.PARTIALLY_ANSWERED,
+                        answer="\n\n".join(claim.claim_text for claim in quoted),
+                        claims=quoted,
+                    ),
+                    input_payload=payload,
+                    allow_partial=True,
+                    source_context=source_context,
+                )
+                if recovered.claims:
+                    validated_output = recovered
         if validated_output.claims and needs:
             cited_ids = {chunk for claim in validated_output.claims for chunk in claim.supporting_chunk_ids}
             cited_items = [item for item in evidence_items if item.chunk_id in cited_ids]

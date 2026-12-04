@@ -938,6 +938,7 @@ def query_documents(
         domain=request.domain,
         collection_id=resolved_cid,
         policy_type=policy_str,
+        keep_verified_claims=private_general_collection,
     )
 
     final_resp = QueryResponse(

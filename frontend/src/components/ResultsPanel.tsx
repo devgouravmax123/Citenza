@@ -3,6 +3,7 @@ import type { ClaimCitation, QueryResponse, QueryError, CollectionSummary, Valid
 import { EvidenceCard } from './EvidenceCard';
 import { Icon } from './Icon';
 import { ResearchText } from './ResearchText';
+import { SourcePassage } from './SourcePassage';
 
 const PdfPreview = lazy(() => import('./PdfPreview'));
 
@@ -21,7 +22,7 @@ const statusLabels: Record<string, string> = {
   PARTIALLY_ANSWERED: 'Partially answered',
   ABSTAINED: 'Insufficient evidence',
   PROVIDER_FAILED: 'Answer service unavailable',
-  UNSUPPORTED_CLAIMS_REJECTED: 'Unsupported answer withheld',
+  UNSUPPORTED_CLAIMS_REJECTED: 'No verified answer',
 };
 
 export function citationIndexes(claim: ClaimCitation, excerpts: ValidatedExcerptItem[]): number[] {
@@ -39,13 +40,19 @@ function focusSources(panel: HTMLElement) {
 }
 
 export function ResultsPanel({ isLoading, error, response, selectedCollection, token, workspaceId, onRetry }: ResultsPanelProps) {
-  const [sourcesOpen, setSourcesOpen] = useState(true);
+  const [sourcesPreference, setSourcesOpen] = useState<boolean>();
   const [activeSource, setActiveSource] = useState<number>();
   const [preview, setPreview] = useState<ValidatedExcerptItem | null>(null);
   const [copyStatus, setCopyStatus] = useState('');
   const sourcesRef = useRef<HTMLElement>(null);
   const focusOnSelection = useRef(false);
   const sourcesId = useId();
+  const excerpts = response?.verified_excerpts ?? [];
+  const status = response?.synthesis_status ?? '';
+  const fallbackIndex = status === 'UNSUPPORTED_CLAIMS_REJECTED'
+    ? excerpts.findIndex(excerpt => excerpt.excerpt_text.trim()) : -1;
+  const fallback = excerpts[fallbackIndex];
+  const sourcesOpen = sourcesPreference ?? !fallback;
   useLayoutEffect(() => {
     if (focusOnSelection.current && sourcesRef.current) {
       focusOnSelection.current = false;
@@ -71,14 +78,13 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
   }
   if (!response) return null;
 
-  const excerpts = response.verified_excerpts ?? [];
   const historical = response.historical_superseded_excerpts ?? [];
   const claims = response.claim_citations ?? [];
-  const status = response.synthesis_status ?? '';
   const withheld = ['ABSTAINED', 'PROVIDER_FAILED', 'UNSUPPORTED_CLAIMS_REJECTED'].includes(status);
   const text = withheld ? null : response.answer_text?.trim();
-  const answerCaption = statusLabels[status] ?? (excerpts.length ? 'Verified excerpts' : 'Insufficient evidence');
+  const answerCaption = fallback ? 'Verified passage' : statusLabels[status] ?? (excerpts.length ? 'Verified excerpts' : 'Insufficient evidence');
   const summary = status === 'PROVIDER_FAILED' ? 'You can read the verified excerpts while the answer service recovers.'
+    : status === 'UNSUPPORTED_CLAIMS_REJECTED' ? 'Citenza couldn’t verify a direct answer.'
     : response.abstention_reason || response.summary_narrative || 'The selected collection did not supply enough evidence.';
   const mock = Boolean(text?.includes('[MOCK SYNTHESIS') || response.synthesis_failure_reason?.includes('Mock offline mode'));
   const sources = [...excerpts, ...historical];
@@ -134,6 +140,10 @@ export function ResultsPanel({ isLoading, error, response, selectedCollection, t
           </div>) : <ResearchText text={text} />}
         </div></div>}
         {!text && <p className="answer-summary">{summary}</p>}
+        {fallback && <div data-testid="verified-passage-fallback">
+          <SourcePassage text={fallback.excerpt_text} label={fallback.title || 'Source document'} />
+          <button type="button" className="button button-quiet" onClick={() => showSource(fallbackIndex)}>View source</button>
+        </div>}
         {text && !inlineClaims && claims.some(claim => citationIndexes(claim, excerpts).length > 0) && <div className="claim-list">
           <h3>Claim citations</h3>{claims.map((claim, index) => <div key={index}><span>{claim.claim_text}</span> {sourceLinks(claim)}</div>)}
         </div>}

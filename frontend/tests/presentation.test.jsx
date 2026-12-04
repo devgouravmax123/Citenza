@@ -164,6 +164,22 @@ test('5. ResultsPanel: withholds interrupted synthesis and internal provider det
   assert.doesNotMatch(html, /upstream timeout|Partial text generated|Copy answer/);
 });
 
+test('ResultsPanel shows a verified source passage when no generated claims pass', () => {
+  const html = renderToStaticMarkup(React.createElement(ResultsPanel, {
+    isLoading: false, error: null,
+    response: {
+      ...baseResponse,
+      answer_text: 'Generated material the source does not establish.',
+      synthesis_status: 'UNSUPPORTED_CLAIMS_REJECTED',
+      claim_citations: [],
+    },
+  }));
+  assert.match(html, /Verified passage/);
+  assert.match(html, /The Information Security Policy has been formulated/);
+  assert.match(html, /View source/);
+  assert.doesNotMatch(html, /Unsupported answer withheld|Generated material|direct-answer-text|Copy answer/);
+});
+
 test('6. ResultsPanel: preserves safety-gate disposition, warnings, and corpus boundary', () => {
   const resp = {
     ...baseResponse,

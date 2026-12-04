@@ -97,7 +97,9 @@ def _need(question):
         value = _DATE
     elif re.search(r"\b(?:how long|how quickly|how soon|within what time|timeframe|what duration)\b", lower):
         value = _TIME
-    elif re.search(r"\b(?:how much (?:money|compensation)|what (?:fee|refund|price|cost))\b", lower):
+    elif re.search(r"\b(?:how much (?:money|compensation)|what (?:fee|refund|price|cost))\b", lower) or re.match(
+        r"^what (?:is|was) (?:the )?(?:[\w-]+ ){0,5}(?:fee|refund|price|cost)[?.!]*$", lower.strip()
+    ):
         value = _MONEY
     elif re.search(r"\b(?:threshold|size|limit)\s+in\s+(?:bytes|megabytes|kilobytes|gigabytes)\b", lower):
         value = _DATA_AMOUNT

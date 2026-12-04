@@ -231,6 +231,43 @@ def test_4_real_chunk_citation_unsupported_claim(sample_evidence):
 
 
 # 5. Multi-part question where only some parts are supported
+@pytest.mark.parametrize(("include_supported_claim", "question", "recover"), [
+    (True, "What is the calibration fee?", True),
+    (False, "What is the calibration fee?", True),
+    (False, "What is the inspection fee?", False),
+])
+def test_private_research_recovers_only_verified_content(include_supported_claim, question, recover):
+    supported = "The calibration fee is 17 dollars for registered laboratories."
+    unsupported = "The calibration fee is 50 dollars for every laboratory."
+    claims = [ClaimCitation(claim_text=unsupported, supporting_chunk_ids=["c1"])]
+    if include_supported_claim:
+        claims.append(ClaimCitation(claim_text=supported, supporting_chunk_ids=["c1"]))
+    provider = MagicMock()
+    provider.synthesize.return_value = SynthesisOutput(
+        status=SynthesisStatus.FULLY_ANSWERED, answer=unsupported, claims=claims,
+    )
+    service = SynthesisService(provider)
+    result = service.synthesize_answer(
+        query=question,
+        verified_excerpts=[ValidatedExcerptItem(
+            excerpt_id="e1", source_chunk_id="c1", document_id="calibration", collection_id="lab",
+            page_start=3, page_end=3, excerpt_text=supported, regulatory_status=RegulatoryStatus.INFORMATIONAL,
+            status_reason="Synthetic fixture.",
+        )],
+        disposition=AnswerDisposition.VERIFIED_HISTORICAL_EXCERPTS, regulatory_warnings=[],
+        collection_id="lab", policy_type="general_static", keep_verified_claims=True,
+    )
+    provider.synthesize.assert_called_once()
+    if not recover:
+        assert result.status is SynthesisStatus.UNSUPPORTED_CLAIMS_REJECTED
+        assert not result.claims
+        return
+    assert result.status is SynthesisStatus.PARTIALLY_ANSWERED
+    assert result.answer == supported
+    assert result.claims[0].citations[0].page_start == 3
+    assert "50 dollars" not in result.model_dump_json()
+
+
 def test_5_multi_part_question_partial_support(sample_evidence):
     provider = MockSynthesisProvider()
     input_payload = SynthesisInput(
