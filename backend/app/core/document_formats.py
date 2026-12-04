@@ -13,6 +13,10 @@ FORMATS = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 OFFICE = frozenset(("docx", "pptx", "xlsx"))
+STRUCTURED_PDF_MAX_PAGES = 150
+PDF_PAGE_LIMIT_MESSAGE = f"PDFs can have up to {STRUCTURED_PDF_MAX_PAGES} pages. Split the file into smaller PDFs."
+PDF_ENCRYPTION_MESSAGE = "This PDF is encrypted. Upload an unencrypted copy."
+PDF_UNREADABLE_MESSAGE = "This PDF could not be opened as a document with readable pages."
 _TYPED_ID = re.compile(r"(?:guest_)?doc_(txt|md|csv|docx|pptx|xlsx)_[a-f0-9]{32}")
 _STRUCTURED_PDF_ID = re.compile(r"(?:guest_)?doc_pdfv1_[a-f0-9]{32}")
 
@@ -61,6 +65,8 @@ def processing_failure(document_id: str, reason: str | None) -> str | None:
         return "Document storage reached its daily read limit. Try again after 00:00 UTC."
     if not uses_structured_parser(document_id):
         return None
+    if reason in (PDF_PAGE_LIMIT_MESSAGE, PDF_ENCRYPTION_MESSAGE, PDF_UNREADABLE_MESSAGE):
+        return reason
     if reason and re.fullmatch(r"Page [1-9]\d{0,2} (?:could not be read with OCR|requires OCR or exceeds the OCR page limit)\.", reason):
         return reason
     if reason and ("exceeds" in reason or "resource budget" in reason or "timed out" in reason):

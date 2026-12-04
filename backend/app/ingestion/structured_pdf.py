@@ -8,6 +8,12 @@ import re
 import subprocess
 from time import monotonic
 
+from app.core.document_formats import (
+    PDF_ENCRYPTION_MESSAGE,
+    PDF_PAGE_LIMIT_MESSAGE,
+    PDF_UNREADABLE_MESSAGE,
+    STRUCTURED_PDF_MAX_PAGES,
+)
 from app.ingestion.structured_document import DocumentElement, DocumentReadError, StructuredDocument
 from app.ingestion.structured_formats import add_table
 from app.schemas.source_locator import SourceLocator
@@ -80,7 +86,7 @@ def _ocr(page, fitz, executable):
         for box, _, _ in words[1:]:
             area |= box
         result.append((area, ' '.join(word for _, word, _ in words), sum(conf for _, _, conf in words) / len(words)))
-    if not result or max(conf for _, _, conf in result) < 45:
+    if result and max(conf for _, _, conf in result) < 45:
         raise DocumentReadError('OCR could not establish a readable transcription.')
     return result
 
@@ -112,8 +118,12 @@ def read_pdf(path, *, ocr_executable=None):
     result = StructuredDocument('pdf')
     deadline = monotonic() + 82
     with fitz.open(path, filetype='pdf') as doc:
-        if not doc.is_pdf or doc.needs_pass or doc.page_count < 1 or doc.page_count > 120 or (doc.metadata or {}).get('encryption'):
-            raise DocumentReadError('Encrypted, unreadable or oversized PDFs are unsupported.')
+        if doc.needs_pass or (doc.metadata or {}).get('encryption'):
+            raise DocumentReadError(PDF_ENCRYPTION_MESSAGE)
+        if not doc.is_pdf or doc.page_count < 1:
+            raise DocumentReadError(PDF_UNREADABLE_MESSAGE)
+        if doc.page_count > STRUCTURED_PDF_MAX_PAGES:
+            raise DocumentReadError(PDF_PAGE_LIMIT_MESSAGE)
         if doc.xref_length() > 24_000:
             raise DocumentReadError('The PDF exceeds the object count limit.')
         for number in range(1, doc.xref_length()):
@@ -157,6 +167,8 @@ def read_pdf(path, *, ocr_executable=None):
                     lines = _ocr(page, fitz, ocr_executable)
                 except ValueError as exc:
                     raise DocumentReadError(f'Page {idx} could not be read with OCR.') from exc
+                if not lines:
+                    result.warnings.append(f'OCR found no text on page {idx}.')
                 for box, text, confidence in lines:
                     result.add(DocumentElement('paragraph', text, SourceLocator(
                         format='pdf', label=f'Page {idx} · OCR', page=idx, bbox=_bounds(box), method='ocr',

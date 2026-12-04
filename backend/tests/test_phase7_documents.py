@@ -1,4 +1,5 @@
 from io import BytesIO
+from subprocess import CompletedProcess
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
@@ -117,6 +118,39 @@ def test_pdf_refuses_an_active_catalog(tmp_path):
         doc.save(path)
     with pytest.raises(DocumentReadError, match='active forms'):
         read_pdf(path)
+
+
+def test_structured_pdf_accepts_150_pages_and_explains_the_limit(tmp_path):
+    fitz = pytest.importorskip('fitz')
+    supported = tmp_path / 'supported.pdf'
+    oversized = tmp_path / 'oversized.pdf'
+    with fitz.open() as doc:
+        for i in range(150):
+            doc.new_page().insert_text((60, 140), f'Page {i + 1} contains native text for indexing.')
+        doc.save(supported)
+        doc.new_page()
+        doc.save(oversized)
+    assert read_pdf(supported).chunks('fixture')[-1].page_start == 150
+    with pytest.raises(DocumentReadError, match='up to 150 pages') as failure:
+        read_pdf(oversized)
+    assert processing_failure(new_document_id('pdf', structured=True), str(failure.value)) == str(failure.value)
+
+
+def test_pdf_keeps_readable_pages_when_ocr_returns_no_text(tmp_path, monkeypatch):
+    fitz = pytest.importorskip('fitz')
+    path = tmp_path / 'mixed.pdf'
+    with fitz.open() as doc:
+        blank_image = fitz.Pixmap(fitz.csGRAY, (0, 0, 300, 400), False)
+        blank_image.clear_with(255)
+        scan = doc.new_page()
+        scan.insert_image(scan.rect, pixmap=blank_image)
+        doc.new_page().insert_text((60, 140), 'A readable paragraph from the second page.')
+        doc.save(path)
+    monkeypatch.setattr('app.ingestion.structured_pdf.subprocess.run', lambda *args, **kwargs: CompletedProcess(
+        args, 0, stdout=b'level\ttext\n1\t\n'))
+    chunks = read_pdf(path, ocr_executable='tesseract').chunks('fixture')
+    assert [chunk.page_start for chunk in chunks] == [2]
+    assert chunks[0].metadata['extraction_warnings'] == ['OCR found no text on page 1.']
 
 
 def test_non_pdf_cannot_carry_a_physical_pdf_page():
