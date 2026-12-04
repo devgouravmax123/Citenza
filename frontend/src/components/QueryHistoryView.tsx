@@ -9,7 +9,7 @@ import { Icon } from './Icon';
 interface QueryHistoryViewProps {
   workspaceId?: string | null;
   collections?: { collection_id: string; name: string }[];
-  onReplayQuery: (queryText: string, collectionId: string) => void;
+  onReplayQuery: (queryText: string, collectionId: string, options?: Record<string, unknown>) => void;
   onOpenAuthModal?: (mode: 'login' | 'signup') => void;
 }
 
@@ -38,8 +38,10 @@ export function QueryHistoryView({
   const [selectedDetail, setSelectedDetail] = useState<QueryHistoryDetail | null>(null);
   const [isDetailLoading, setIsDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [replaying, setReplaying] = useState(false);
   const detailRequest = useRef<AbortController | null>(null);
   const listRequest = useRef<AbortController | null>(null);
+  const replayRequest = useRef<AbortController | null>(null);
 
   const loadHistory = async () => {
     listRequest.current?.abort();
@@ -90,8 +92,31 @@ export function QueryHistoryView({
     return () => {
       listRequest.current?.abort();
       detailRequest.current?.abort();
+      replayRequest.current?.abort();
     };
   }, [isAuthenticated, token, isGuest, guestToken, workspaceId]);
+
+  const handleReplay = async (item: HistoryItem) => {
+    if (isGuest) {
+      onReplayQuery(item.query_text, item.collection_id);
+      return;
+    }
+    if (!token || !workspaceId || item.workspace_id !== workspaceId || replaying) return;
+    const controller = new AbortController();
+    replayRequest.current = controller;
+    setReplaying(true);
+    setError(null);
+    try {
+      const detail = await fetchQueryHistoryDetail(item.id, token, controller.signal);
+      if (!controller.signal.aborted && detail.workspace_id === workspaceId) {
+        onReplayQuery(detail.query_text, detail.collection_id, detail.query_options);
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Couldn’t reopen the saved question.');
+    } finally {
+      if (replayRequest.current === controller) setReplaying(false);
+    }
+  };
 
   const handleInspectDetail = async (item: HistoryItem) => {
     detailRequest.current?.abort();
@@ -225,9 +250,9 @@ export function QueryHistoryView({
                       <time dateTime={item.created_at}>
                         {new Date(item.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
                       </time>
-                      <button type="button" className="button button-outlined" disabled={!canReplay}
+                      <button type="button" className="button button-outlined" disabled={!canReplay || replaying}
                         title={canReplay ? undefined : 'Collection unavailable'}
-                        onClick={() => onReplayQuery(item.query_text, item.collection_id)}>Replay <Icon name="arrow" size={15} /></button>
+                        onClick={() => void handleReplay(item)}>{isGuest ? 'Open question' : 'Replay'} <Icon name="arrow" size={15} /></button>
                     </div>
                   </div>
                   {expanded && <div className="history-detail" id={`history-answer-${item.id}`}>

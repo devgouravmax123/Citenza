@@ -136,6 +136,14 @@ def research_sources(
 
 def _resolve(db, workspace, request, *, historical):
     catalog = _sources(workspace, request.collection_id).subquery()
+    if not request.sources:
+        rows = db.execute(select(catalog).where(catalog.c.is_latest)
+                          .order_by(catalog.c.document_id).limit(5)).mappings().all()
+        if len(rows) > 4:
+            raise HTTPException(422, "Choose up to four documents for Advanced Research. Quick Ask can search the whole collection.")
+        if not rows:
+            raise HTTPException(409, "No documents are ready for research in this collection.")
+        return [ResearchSource(**row) for row in rows]
     current_ids = [item.document_id for item in request.sources if item.version_id is None]
     pinned = [(item.document_id, item.version_id) for item in request.sources if item.version_id is not None]
     matches = []

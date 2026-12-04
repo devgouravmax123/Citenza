@@ -70,13 +70,16 @@ def test_deleted_generation_matrix_cannot_shift_to_different_documents():
 
 
 @pytest.mark.parametrize("strategy", ["stable", "adaptive"])
-def test_ambiguous_overview_and_title_use_only_the_pinned_active_collection(strategy):
+def test_overview_defaults_to_collection_and_preserves_explicit_scope(strategy):
     gen = _generation('tenant_a')
     service = SimpleNamespace(retrieval_strategy=strategy, _validate_collection_id=str,
                               reload_if_stale=lambda **kw: False, get_active_generation=lambda **kw: gen,
                               _prepare_filters_with_exclusions=lambda key, filters, **_: filters)
-    with pytest.raises(OverviewScopeError, match='Several documents'):
-        RetrievalService.search_overview(service, 'Summarize this report', 'tenant_a', 1)
+    whole = RetrievalService.search_overview(service, 'Summarize this report', 'tenant_a', 5)
+    assert {item.document_id for item in whole.results} == {'a', 'b'}
+    chosen = RetrievalService.search_overview(service, 'Summarize this report', 'tenant_a', 5,
+                                               RetrievalFilter(document_ids={'a', 'b', 'unknown'}, excluded_document_ids=['b']))
+    assert {item.document_id for item in chosen.results} == {'a'}
     data = RetrievalService.search_overview(service, 'Summarize "Fixture b"', 'tenant_a', 5)
     assert {item.document_id for item in data.results} == {'b'}
     with pytest.raises(OverviewScopeError):
@@ -89,6 +92,19 @@ def test_ambiguous_overview_and_title_use_only_the_pinned_active_collection(stra
     excluded = RetrievalService.search_overview(service, 'Summarize this report', 'tenant_a', 5,
                                                 RetrievalFilter(document_id='b', excluded_document_ids=['b']))
     assert not excluded.results
+
+
+@pytest.mark.parametrize('mode', ['lexical_only', 'hybrid', 'dense_only'])
+def test_selected_documents_scope_every_retrieval_pass(mode):
+    gen = _generation('tenant_a')
+    result = search_generation(gen, plan_query('What is the calibration limit? What unlocks during calibration?'),
+                               RetrievalService.preprocess_query, mode=mode, dense_backend='compact', top_k=5,
+                               filters=RetrievalFilter(document_ids={'b', 'unknown'}))
+    assert {item.document_id for item in result.results} == {'b'}
+
+
+def test_common_findings_and_conclusions_prompt_is_an_overview():
+    assert plan_query('What are the key findings and conclusions?').intent == 'summary'
 
 
 def test_v2_chunker_preserves_verbatim_pages_and_section_identity():

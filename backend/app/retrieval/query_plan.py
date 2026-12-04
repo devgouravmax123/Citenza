@@ -38,7 +38,6 @@ class QueryPlan:
     aliases: tuple[str, ...]
     constraints: frozenset[str]
     phrases: tuple[str, ...]
-    singular_summary: bool
     summary_title: str | None
 
     @property
@@ -83,12 +82,8 @@ def plan_query(query: str) -> QueryPlan:
             if re.search(r"(?<!\w)" + re.escape(source) + r"(?!\w)", lower):
                 aliases.append(alternate)
     constraints = frozenset(token for token in tokenize_text(normalized) if any(c.isdigit() for c in token))
-    current_question = query.partition("\nEarlier question: ")[0]
-    plural = re.search(r"\b(?:collection|papers|studies|articles|documents|files|pdfs|reports|manuals|guides)\b",
-                       current_question, re.I)
     return QueryPlan(query, _FILLER.sub("", normalized) or normalized, intent, parts, tuple(dict.fromkeys(aliases))[:4],
-                     constraints, quoted, intent == "summary" and (bool(title_summary) or not plural),
-                     title_summary[1] if title_summary else None)
+                     constraints, quoted, title_summary[1] if title_summary else None)
 
 
 def has_equivalent_timing_evidence(plan: QueryPlan, text: str) -> bool:

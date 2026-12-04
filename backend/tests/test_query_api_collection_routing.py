@@ -324,7 +324,7 @@ def test_evidence_isolation_cross_collection_chunks_quarantined(client, mock_reg
     mock_retrieval = MagicMock()
     mock_retrieval.search_hybrid.return_value = RetrievalResponse(
         query="framework provisions",
-        total_results=2,
+        total_results=3,
         results=[
             RetrievalResult(
                 chunk_id="foreign_amfi_chunk_1",
@@ -344,6 +344,16 @@ def test_evidence_isolation_cross_collection_chunks_quarantined(client, mock_reg
                 text="Authorized text framework provisions",
                 score=1.0,
                 rank=2,
+                metadata={"collection_id": "general_synthetic"},
+            ),
+            RetrievalResult(
+                chunk_id="gen_chunk_unselected",
+                document_id="doc_infra_unselected",
+                page_start=2,
+                page_end=2,
+                text="Other indexed text framework provisions",
+                score=1.0,
+                rank=3,
                 metadata={"collection_id": "general_synthetic"},
             ),
         ],
@@ -379,7 +389,8 @@ def test_evidence_isolation_cross_collection_chunks_quarantined(client, mock_reg
     try:
         response = client.post(
             "/api/v1/query",
-            json={"query": "framework provisions", "collection_id": "general_synthetic"},
+            json={"query": "framework provisions", "collection_id": "general_synthetic",
+                  "document_ids": ["doc_infra_001", "amfi_nav_doc_001"]},
         )
         assert response.status_code == 200
 
@@ -388,6 +399,10 @@ def test_evidence_isolation_cross_collection_chunks_quarantined(client, mock_reg
         authorized_ids = mock_gate.evaluate_draft.call_args.kwargs["retrieval_candidates"]
 
         assert "foreign_amfi_chunk_1" not in authorized_ids
+        assert "gen_chunk_unselected" not in authorized_ids
+        assert mock_retrieval.search_hybrid.call_args.kwargs["filters"].document_ids == {
+            "doc_infra_001", "amfi_nav_doc_001",
+        }
         assert "gen_chunk_001" in authorized_ids
         assert len(draft_payload.excerpts) == 1
         assert draft_payload.excerpts[0].source_chunk_id == "gen_chunk_001"

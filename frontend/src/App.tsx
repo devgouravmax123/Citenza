@@ -42,6 +42,7 @@ function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActi
   const [error, setError] = useState<QueryError | null>(null);
   const [response, setResponse] = useState<QueryResponse | null>(null);
   const [lastSubmittedRequest, setLastSubmittedRequest] = useState<QueryRequest | null>(null);
+  const submittedFileCount = lastSubmittedRequest?.document_ids?.length || (lastSubmittedRequest?.document_id ? 1 : 0);
   const [displayedQuestion, setDisplayedQuestion] = useState('');
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [conversationTitle, setConversationTitle] = useState('');
@@ -64,6 +65,8 @@ function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActi
   // Collections state
   const [publicCollections, setPublicCollections] = useState<CollectionSummary[]>([]);
   const [guestCollections, setGuestCollections] = useState<GuestCollection[]>([]);
+  const [guestCollectionsLoading, setGuestCollectionsLoading] = useState(false);
+  const [guestCollectionsError, setGuestCollectionsError] = useState<string | null>(null);
   const [guestCatalogVersion, setGuestCatalogVersion] = useState(0);
   const [selectedCollectionId, selectCollection] = useState<string>('');
   const activeQuery = useRef<AbortController | null>(null);
@@ -98,15 +101,22 @@ function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActi
   useEffect(() => {
     let ignore = false;
     if (isGuest && guestToken) {
+      setGuestCollectionsLoading(true);
+      setGuestCollectionsError(null);
       fetchGuestCollections(guestToken)
         .then((cols) => {
           if (!ignore) setGuestCollections(cols);
         })
         .catch(() => {
-          if (!ignore) setGuestCollections([]);
+          if (!ignore) setGuestCollectionsError('Couldn’t load your collections.');
+        })
+        .finally(() => {
+          if (!ignore) setGuestCollectionsLoading(false);
         });
     } else {
       setGuestCollections([]);
+      setGuestCollectionsLoading(false);
+      setGuestCollectionsError(null);
     }
     return () => {
       ignore = true;
@@ -198,7 +208,7 @@ function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActi
       const res = await queryRegulatoryAssistant(request, authToken, undefined, queryController.signal);
       if (queryController.signal.aborted) return;
       setResponse(res);
-      const turn = rememberQuestion(request, original, res);
+      const turn = rememberQuestion(request, original);
       setTurns(previous => previous.at(-1)?.question === original
         ? [...previous.slice(0, -1), turn] : [...previous.slice(-5), turn]);
       setApiStatus('connected');
@@ -233,15 +243,25 @@ function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActi
     setError({ message: 'Request canceled.' });
   };
 
-  const handleReplayHistoryQuery = (queryText: string, collectionId: string) => {
+  const handleReplayHistoryQuery = (queryText: string, collectionId: string, options: Record<string, unknown> = {}) => {
     if (!combinedCollections.some(collection => collection.collection_id === collectionId)) return;
     clearResearch();
     selectCollection(collectionId);
     setActiveTab('research');
     setShowAdvancedResearch(false);
+    if (isGuest) {
+      setDisplayedQuestion(queryText);
+      return;
+    }
+    const documentIds: string[] = Array.isArray(options.document_ids)
+      ? options.document_ids.filter((id): id is string => typeof id === 'string')
+      : typeof options.document_id === 'string' ? [options.document_id] : [];
     void handleQuerySubmit({
       query: queryText,
       collection_id: collectionId,
+      top_k: typeof options.top_k === 'number' ? options.top_k : undefined,
+      include_superseded: options.include_superseded === true,
+      document_ids: documentIds,
     }, queryText, false);
   };
 
@@ -348,14 +368,19 @@ function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActi
               collections={combinedCollections}
               selectedCollectionId={selectedCollectionId}
               onSelectCollection={(id) => setSelectedCollectionId(id)}
-              isCollectionsLoading={isAuthenticated ? isWsColsLoading : isCollectionsLoading}
-              collectionsError={isAuthenticated ? workspaceCollectionsError : collectionsError}
+              isCollectionsLoading={isAuthenticated ? isWsColsLoading : isGuest ? guestCollectionsLoading : isCollectionsLoading}
+              collectionsError={isAuthenticated ? workspaceCollectionsError : isGuest ? guestCollectionsError : collectionsError}
               onBrowseCollections={() => setActiveTab('collections')}
-              onRetryCollections={isAuthenticated ? () => { void refreshCollections(); } : checkHealth}
+              onRetryCollections={isAuthenticated ? () => { void refreshCollections(); }
+                : isGuest ? () => setGuestCatalogVersion(version => version + 1) : checkHealth}
               onCancel={handleCancel}
               initialQuery={displayedQuestion}
               initialTopK={lastSubmittedRequest?.top_k || 5}
               initialIncludeSuperseded={lastSubmittedRequest?.include_superseded || false}
+              initialDocumentIds={lastSubmittedRequest?.document_ids
+                ?? (lastSubmittedRequest?.document_id ? [lastSubmittedRequest.document_id] : [])}
+              researchToken={isGuest || activeWorkspaceId ? researchToken : null}
+              workspaceId={isGuest ? null : activeWorkspaceId}
             />
 
             {/* Results / Disposition Panel */}
@@ -366,12 +391,14 @@ function AssistantMain({ activeTab, setActiveTab }: { activeTab: NavTab; setActi
               <ol>{turns.map((turn, index) => <li key={index}>{turn.question}</li>)}</ol>
             </details>}
             {lastSubmittedRequest && <div className="asked-question"><span>Your question</span><p>{displayedQuestion}</p>
+              {submittedFileCount > 0 && <small>{submittedFileCount} selected {submittedFileCount === 1 ? 'file' : 'files'}</small>}
               {displayedQuestion !== lastSubmittedRequest.query && <small>Includes context from your previous question.</small>}
             </div>}
             {error?.code === 'document_scope_required' && lastSubmittedRequest?.collection_id && researchToken && (isGuest || activeWorkspaceId)
               ? <DocumentScopePrompt collectionId={lastSubmittedRequest.collection_id} workspaceId={isGuest ? null : activeWorkspaceId}
                   token={researchToken} onSelect={documentId => {
-                    void handleQuerySubmit({ ...lastSubmittedRequest, document_id: documentId }, displayedQuestion, false);
+                    setComposerVersion(version => version + 1);
+                    void handleQuerySubmit({ ...lastSubmittedRequest, document_id: undefined, document_ids: [documentId] }, displayedQuestion, false);
                   }} />
               : <ResultsPanel
               key={lastSubmittedRequest ? `answer-${JSON.stringify(lastSubmittedRequest)}` : `answer-${composerVersion}`}

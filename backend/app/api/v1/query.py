@@ -47,7 +47,7 @@ from app.api.deps import get_db_session_optional, get_current_user_optional, get
 from app.models.auth import UserModel, WorkspaceMembershipModel
 from app.models.collection import CollectionModel
 from app.models.query_history import QueryHistoryModel
-from app.persistence.models import IngestionJobModel
+from app.persistence.models import IngestionJobModel, RegulatoryDocumentModel
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -514,24 +514,35 @@ def query_documents(
                              technical_validation_passed=True, summary_narrative=reason, abstention_reason=reason,
                              pilot_corpus_scope_limitation=collection_scope_notice, synthesis_status="ABSTAINED")
     document_plan = plan_query(query)
-    plan = document_plan if settings.retrieval_strategy == "adaptive" else None
-    if plan and plan.intent == "ambiguous" and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC:
-        raise HTTPException(400, 'Specify the document or topic, or ask for a collection overview.')
     private_general_collection = (
         db_col is not None and not db_col.is_system and not db_col.is_public
         and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC
     )
+    selected_ids = request.selected_document_ids
+    if request.document_ids and db_col is not None and not db_col.is_public and not db_col.is_system:
+        matching_ids = {row[0] for row in db.query(RegulatoryDocumentModel.id).filter(
+            RegulatoryDocumentModel.workspace_id == db_col.workspace_id,
+            RegulatoryDocumentModel.collection_id == resolved_cid,
+            RegulatoryDocumentModel.id.in_(selected_ids),
+        ).all()}
+        if matching_ids != selected_ids:
+            raise HTTPException(404, "One or more selected documents are unavailable in this collection.")
+    expand_query = private_general_collection and (document_plan.wide or bool(document_plan.aliases))
+    plan = document_plan if settings.retrieval_strategy == "adaptive" or expand_query else None
+    if plan and plan.intent == "ambiguous" and grounding_policy.policy_type == GroundingPolicyType.GENERAL_STATIC:
+        raise HTTPException(400, 'Specify the document or topic, or ask for a collection overview.')
     overview = private_general_collection and document_plan.intent == "summary"
     top_k = request.top_k
     include_superseded = request.include_superseded
 
     # Construct optional multi-domain retrieval filter
     filters = None
-    if any([request.domain, request.document_id, request.start_date, request.end_date, request.regulator]):
+    if any([request.domain, selected_ids, request.start_date, request.end_date, request.regulator]):
         filters = RetrievalFilter(
             regulator=request.regulator,
             domain=request.domain,
             document_id=request.document_id,
+            document_ids=frozenset(request.document_ids),
             start_date=request.start_date,
             end_date=request.end_date,
         )
@@ -541,10 +552,11 @@ def query_documents(
     shares_request_db = (db is not None and isinstance(factory, PostgresStorageRepositoryFactory)
                          and db.get_bind() is factory.engine)
     request_connection = {"db": db} if shares_request_db else {}
+    search_options = {"expand_query": True} if expand_query and isinstance(retrieval_service, RetrievalService) else {}
     retrieval_started = monotonic()
     try:
         retrieval_response = (
-            retrieval_service.search_overview(query, resolved_cid, min(top_k, 5), filters, **request_connection)
+            retrieval_service.search_overview(query, resolved_cid, top_k, filters, **request_connection)
             if overview else retrieval_service.search_hybrid(
                 query=query,
                 top_k=(36 if plan.wide else 24) if plan else 50,
@@ -552,7 +564,7 @@ def query_documents(
                 rrf_k=60,
                 filters=filters,
                 collection_id=resolved_cid,
-                **request_connection,
+                **request_connection, **search_options,
             )
         )
     except OverviewScopeError as exc:
@@ -621,6 +633,8 @@ def query_documents(
     service_docs = service_docs if isinstance(service_docs, dict) else {}
 
     for r in relevant_results:
+        if selected_ids and r.document_id not in selected_ids:
+            continue
         chunk_coll = getattr(r, "collection_id", None) or (r.metadata.get("collection_id") if hasattr(r, "metadata") and r.metadata else None)
         resolved_chunk_coll = resolve_collection_identity(r.document_id, chunk_coll)
         # Check against loaded collection state chunks and documents if available
@@ -675,6 +689,8 @@ def query_documents(
                     opts["domain"] = request.domain
                 if request.document_id:
                     opts["document_id"] = request.document_id
+                if request.document_ids:
+                    opts["document_ids"] = request.document_ids
                 if request.start_date:
                     opts["start_date"] = request.start_date
                 if request.end_date:

@@ -1,6 +1,7 @@
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from time import monotonic
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.core.config import Settings, get_settings
+from app.api.v1.research import _resolve
 from app.main import app
 from app.research.engine import execute_research
 from app.schemas.research import ResearchRequest
@@ -19,6 +21,22 @@ def request_for(mode, docs, **fields):
     return ResearchRequest(workspace_id=uuid4(), collection_id="synthetic",
                            mode=mode, sources=[dict(document_id=doc.source.document_id, version_id=doc.source.version_id)
                                                for doc in docs], **fields)
+
+
+def test_advanced_collection_scope_uses_current_versions_without_silent_truncation():
+    request = ResearchRequest(workspace_id=uuid4(), collection_id="synthetic", objective="Summarize the collection.")
+    db = MagicMock()
+    sources = [fixture(f"file{i}", 1, "This report explains the calibration process.").source
+               for i in range(5)]
+    results = db.execute.return_value.mappings.return_value
+    results.all.return_value = [source.model_dump() for source in sources[:2]]
+    selected = _resolve(db, request.workspace_id, request, historical=False)
+    assert selected == sources[:2]
+    query = str(db.execute.call_args.args[0].compile(compile_kwargs={"literal_binds": True}))
+    assert "WHERE anon_1.is_latest" in query and "LIMIT 5" in query
+    results.all.return_value = [source.model_dump() for source in sources]
+    with pytest.raises(HTTPException, match="Quick Ask can search the whole collection"):
+        _resolve(db, request.workspace_id, request, historical=False)
 
 
 @pytest.mark.parametrize("split", ["development", "held_out"])

@@ -32,6 +32,8 @@ def _matches_filter(
     # 1. Document ID filter
     if filters.document_id and chunk.document_id != filters.document_id:
         return False
+    if filters.document_ids and chunk.document_id not in filters.document_ids:
+        return False
 
     if doc_meta is not None:
         # 2. Regulator filter

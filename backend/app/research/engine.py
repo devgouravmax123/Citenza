@@ -76,9 +76,6 @@ def execute_research(request: ResearchRequest, documents: list[ResearchDocument]
         limits.append("Instruction overrides are outside the research scope.")
     elif titled and len(documents) != 1:
         limits.append("Select one indexed version with the requested title.")
-    elif (mode in {"summary", "question", "deep_research", "report"} and len(documents) > 1
-          and document_plan.singular_summary):
-        limits.append("Select one document version for this question, or ask for a collection overview.")
     elif not steps:
         limits.append("A specific research objective or claim is needed.")
     elif mode in {"version_comparison", "comparison", "contradictions"} and len(documents) < 2:

@@ -1232,20 +1232,17 @@ class RetrievalService:
         effective_filters = self._prepare_filters_with_exclusions(cid, filters, db=db)
         generation = self.get_active_generation(collection_id=cid)
         plan = plan_query(query)
-        if (plan.singular_summary or plan.summary_title) and not (effective_filters and effective_filters.document_id):
+        if plan.summary_title and not (effective_filters and (effective_filters.document_id or effective_filters.document_ids)):
             matching_ids = {
                 chunk.document_id for chunk in generation.chunks
                 if (doc := generation.documents.get(chunk.document_id))
                 and _matches_filter(chunk, doc, effective_filters)
-                and (not plan.summary_title or doc.title.strip().casefold() == plan.summary_title.casefold())
+                and doc.title.strip().casefold() == plan.summary_title.casefold()
             }
-            if plan.summary_title and len(matching_ids) != 1:
-                raise OverviewScopeError("Use the exact title of one indexed document, or ask for a collection overview.")
-            if len(matching_ids) > 1:
-                raise OverviewScopeError('Several documents are indexed. Try Summarize "Document title" or ask for a collection overview.')
-            if matching_ids:
-                effective_filters = (effective_filters or RetrievalFilter()).model_copy(
-                    update={"document_id": next(iter(matching_ids))})
+            if len(matching_ids) != 1:
+                raise OverviewScopeError("Choose a document to summarize, or ask for an overview of the collection.")
+            effective_filters = (effective_filters or RetrievalFilter()).model_copy(
+                update={"document_id": next(iter(matching_ids))})
         return generation.bm25_index.overview(query, top_k, effective_filters)
 
     def search_hybrid(
@@ -1256,7 +1253,7 @@ class RetrievalService:
         rrf_k: int = 60,
         filters: Optional[RetrievalFilter] = None,
         collection_id: str = "general_synthetic",
-        *, db: Optional["Session"] = None,
+        *, db: Optional["Session"] = None, expand_query: bool = False,
     ) -> RetrievalResponse:
         """
         Execute hybrid retrieval combining BM25 lexical and dense vector search via Reciprocal Rank Fusion (RRF)
@@ -1274,14 +1271,14 @@ class RetrievalService:
         # Pin the generation snapshot reference for the duration of this query
         generation = self.get_active_generation(collection_id=cid)
 
-        if self.retrieval_strategy == "adaptive" or self.retrieval_mode == "dense_only" or (
+        adaptive = expand_query or self.retrieval_strategy == "adaptive"
+        if adaptive or self.retrieval_mode == "dense_only" or (
             not self.is_lexical_only and self.dense_backend == "compact"
         ):
             return search_generation(
                 generation, plan_query(query), self.preprocess_query, mode=self.retrieval_mode,
                 dense_backend=self.dense_backend, top_k=top_k, filters=effective_filters,
-                expand=self.retrieval_strategy == "adaptive", rerank=self.retrieval_strategy == "adaptive",
-                neighbors=self.retrieval_strategy == "adaptive",
+                expand=adaptive, rerank=adaptive, neighbors=adaptive,
             )
 
         # Lexical-only mode: dispatch directly to lexical BM25 search on pinned generation

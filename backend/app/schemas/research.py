@@ -43,13 +43,15 @@ class ResearchRequest(ResearchModel):
     collection_id: SourceId = Field(max_length=96)
     objective: str = Field("", max_length=1000)
     mode: ResearchMode = "auto"
-    sources: list[SourceSelection] = Field(min_length=1, max_length=4)
+    sources: list[SourceSelection] = Field(default_factory=list, max_length=4)
     dimensions: list[Label] = Field(default_factory=list, max_length=6)
     fields: list[ResearchField] = Field(default_factory=list, max_length=6)
     budget: ResearchBudget = Field(default_factory=ResearchBudget)
 
     @model_validator(mode="after")
     def check_scope(self):
+        if self.mode == "version_comparison" and len(self.sources) != 2:
+            raise ValueError("Choose an older and a newer version.")
         if len({(ref.document_id, ref.version_id) for ref in self.sources}) != len(self.sources):
             raise ValueError("Select each source once.")
         if not self.objective.strip() and self.mode in {"auto", "question", "deep_research", "claim_verification", "report", "experimental"}:

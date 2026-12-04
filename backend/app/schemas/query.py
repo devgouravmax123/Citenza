@@ -1,8 +1,8 @@
 """
 FastAPI Request and Response schemas for POST /api/v1/query.
 """
-from typing import List, Optional, Any
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from typing import Annotated, List, Optional, Any
+from pydantic import BaseModel, Field, ConfigDict, StringConstraints, field_validator, model_validator
 
 from app.schemas.safety_gate import (
     AnswerDisposition,
@@ -46,6 +46,9 @@ class QueryRequest(BaseModel):
         default=None,
         description="Optional filter targeting a specific document ID.",
     )
+    document_ids: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]] = Field(
+        default_factory=list, max_length=100, description="Restrict the answer to these documents in the collection.",
+    )
     start_date: Optional[str] = Field(
         default=None,
         description="Optional earliest document date (YYYY-MM-DD).",
@@ -58,6 +61,17 @@ class QueryRequest(BaseModel):
         default="general_synthetic",
         description="Target document collection identifier.",
     )
+
+    @model_validator(mode="after")
+    def validate_document_scope(self):
+        if self.document_id and self.document_ids:
+            raise ValueError("Use either document_id or document_ids.")
+        self.document_ids = list(dict.fromkeys(self.document_ids))
+        return self
+
+    @property
+    def selected_document_ids(self) -> frozenset[str]:
+        return frozenset(self.document_ids or ([self.document_id] if self.document_id else []))
 
     @field_validator("collection_id")
     @classmethod

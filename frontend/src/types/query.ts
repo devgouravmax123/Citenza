@@ -97,6 +97,7 @@ export interface QueryRequest {
   include_superseded?: boolean;
   collection_id?: string;
   document_id?: string;
+  document_ids?: string[];
 }
 
 export interface QueryResponse {

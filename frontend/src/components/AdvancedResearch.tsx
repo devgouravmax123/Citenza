@@ -130,8 +130,8 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
       return { name, kind: kind as FieldKind };
     }) : [];
     const dimensionsList = ['comparison', 'gaps', 'deep_research', 'report', 'experimental'].includes(mode) ? inputs(dimensions) : [];
-    if (chosen.length < 1 || (mode === 'version_comparison' && chosen.length !== 2)) {
-      setError(mode === 'version_comparison' ? 'Choose an older and a newer version.' : 'Choose at least one document.');
+    if (mode === 'version_comparison' && chosen.length !== 2) {
+      setError('Choose an older and a newer version.');
       return;
     }
     if (fieldList.length > 6 || dimensionsList.length > 6 || fieldList.some(field => !fieldKinds.has(field.kind))) {
@@ -249,8 +249,12 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
         <textarea rows={2} maxLength={600} value={fields} onChange={event => setFields(event.target.value)}
           placeholder={'Deadline: date\nRetention: quantity'} />
       </label>}
-      <fieldset className="phase8-source-list">
-        <legend>Document versions</legend>
+      <details className="phase8-source-list" open={mode === 'version_comparison' || undefined}>
+        <summary>{mode === 'version_comparison' ? 'Document versions'
+          : selected.length ? `${selected.length} selected ${selected.length === 1 ? 'version' : 'versions'}` : 'Whole collection'}</summary>
+        {mode !== 'version_comparison' && <p className="form-note">Choose up to four versions. With no selection, research uses the current versions in collections of up to four files.</p>}
+        {selected.length > 0 && mode !== 'version_comparison' && <button type="button" className="text-action"
+          onClick={() => setSelected([])}>Use whole collection</button>}
         {loadingSources && <p role="status">Loading indexed documents…</p>}
         {!loadingSources && !choices.length && <p>No indexed versions are available in this collection.</p>}
         {mode === 'version_comparison' ? ['Older version', 'Newer version'].map((label, index) =>
@@ -274,15 +278,16 @@ export default function AdvancedResearch({ token, workspaceId, collectionId, col
         </label>)}
         {more && <button type="button" className="button button-outlined" disabled={loadingSources}
           onClick={() => setOffset(offset + 40)}>Load more documents</button>}
-      </fieldset>
+      </details>
       <div className="phase8-actions">
-        <button className="button button-primary" type="submit" disabled={!collectionId || pending || !selected.some(Boolean)}>Run research</button>
+        <button className="button button-primary" type="submit" disabled={!collectionId || pending ||
+          (mode === 'version_comparison' && selected.filter(Boolean).length !== 2)}>Run research</button>
         {pending && <button type="button" className="button button-outlined" onClick={clear}>Cancel</button>}
       </div>
     </form>
     {error && <p className="state-panel" role="alert">{error}</p>}
     {actionStatus && <p role="status" className="form-note">{actionStatus}</p>}
-    {pending && <p className="state-panel" role="status">Examining selected document versions…</p>}
+    {pending && <p className="state-panel" role="status">Examining document versions…</p>}
     <div className={'research-output' + (evidence ? ' research-output-with-source' : '')}>
     {result && <section className="answer-card research-findings" aria-label="Research result">
       <h2>{statusText[result.status]}</h2>

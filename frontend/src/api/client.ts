@@ -691,6 +691,7 @@ export async function queryDocuments(
     include_superseded: request.include_superseded ?? false,
     collection_id: request.collection_id,
     document_id: request.document_id,
+    document_ids: request.document_ids,
   };
 
   const controller = new AbortController();

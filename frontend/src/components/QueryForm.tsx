@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { QueryRequest, CollectionSummary } from '../types/query';
 import { Icon } from './Icon';
+import { ResearchDocumentPicker } from './ResearchDocumentPicker';
 
 interface QueryFormProps {
   isLoading: boolean;
@@ -16,6 +17,9 @@ interface QueryFormProps {
   initialQuery?: string;
   initialTopK?: number;
   initialIncludeSuperseded?: boolean;
+  initialDocumentIds?: string[];
+  researchToken?: string | null;
+  workspaceId?: string | null;
 }
 
 const GENERAL_EXAMPLE_QUERIES = [
@@ -57,11 +61,16 @@ export const QueryForm = ({
   initialQuery = '',
   initialTopK = 5,
   initialIncludeSuperseded = false,
+  initialDocumentIds = [],
+  researchToken = null,
+  workspaceId = null,
 }: QueryFormProps) => {
   const [query, setQuery] = useState(initialQuery);
   const [topK, setTopK] = useState<number>(initialTopK);
   const [includeSuperseded, setIncludeSuperseded] = useState<boolean>(initialIncludeSuperseded);
   const [clientError, setClientError] = useState<string | null>(null);
+  const [scope, setScope] = useState({ collectionId: selectedCollectionId, ids: initialDocumentIds });
+  const selectedDocuments = scope.collectionId === selectedCollectionId ? scope.ids : [];
 
   const charCount = query.length;
   const trimmedLength = query.trim().length;
@@ -89,6 +98,7 @@ export const QueryForm = ({
       top_k: topK,
       include_superseded: includeSuperseded,
       collection_id: selectedCollectionId,
+      ...(selectedDocuments.length > 0 && { document_ids: selectedDocuments }),
     });
   };
 
@@ -106,11 +116,18 @@ export const QueryForm = ({
         <div className="composer-top">
           <label htmlFor="collection-select"><Icon name="folder" size={16} /> Collection</label>
           <select id="collection-select" value={selectedCollectionId}
-            onChange={event => onSelectCollection?.(event.target.value)}
+            onChange={event => {
+              setScope({ collectionId: event.target.value, ids: [] });
+              onSelectCollection?.(event.target.value);
+            }}
             disabled={isCollectionsLoading || !collections.length}>
             {collections.length ? collections.map(collection => <option key={collection.collection_id} value={collection.collection_id}>{collection.name}</option>)
               : <option value="">{isCollectionsLoading ? 'Loading collections…' : 'No collections available'}</option>}
           </select>
+          {researchToken && currentCollection?.status === 'active' && <ResearchDocumentPicker
+            key={JSON.stringify([workspaceId, selectedCollectionId])} collectionId={selectedCollectionId}
+            workspaceId={workspaceId} token={researchToken} selected={selectedDocuments} disabled={isLoading}
+            onChange={ids => setScope({ collectionId: selectedCollectionId, ids })} />}
         </div>
         {collectionsError && <div className="composer-notice" role="status">{collectionsError} {onRetryCollections && <button className="text-action" type="button" onClick={onRetryCollections}>Retry catalog</button>}</div>}
         {!collectionsError && !isCollectionsLoading && !collections.length && <div className="composer-notice">Create a collection and add documents to start researching. {onBrowseCollections && <button className="text-action" type="button" onClick={onBrowseCollections}>Open collections</button>}</div>}

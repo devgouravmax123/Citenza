@@ -9,6 +9,7 @@ _OVERVIEW = re.compile(
     rf"(?:what (?:is|are) {_REF} (?:about|mainly about)|what does {_REF} (?:cover|discuss)"
     rf"|(?:summari[sz]e|explain|outline|describe) {_REF}"
     rf"|(?:what is|explain) the (?:main idea|central theme|topic) of {_REF}"
+    rf"|what are the (?:key points|main points|main ideas|main topics)(?: (?:of|in|from) {_REF})?"
     rf"|what is {_DOC}'s (?:main idea|central theme)"
     rf"|(?:summari[sz]e|outline) the (?:key|main) points(?: (?:of|in) {_REF})?"
     rf"|(?:give me |provide )?(?:an? )?(?:brief |short )?(?:summary|overview) of {_REF})"
@@ -56,10 +57,13 @@ def _standalone_focus(question: str) -> str | None:
     plain = re.search(rf" {_PLAIN}$", text)
     if plain:
         text = text[:plain.start()]
-    if text in {"summarize", "summarise", "give me a summary", "give me an overview"}:
+    if re.fullmatch(r"(?:summari[sz]e|(?:give me |provide )?(?:an? )?(?:brief |short )?(?:summary|overview))", text):
         return "plain" if plain else "overview"
     if _OVERVIEW.fullmatch(text) and (text not in {"explain it", "explain this"} or plain):
         return "plain" if plain else "overview"
+    if re.fullmatch(rf"(?:(?:what (?:are|were)|summari[sz]e|list|outline) )?(?:the )?(?:key |main )?"
+                    rf"(?:findings|results) and (?:the )?conclusions(?: (?:of|in|from) {_REF})?", text):
+        return "findings_and_conclusions"
     for name, pattern in _FORMS.items():
         if pattern.fullmatch(text) or re.fullmatch(_VERBAL.get(name, r"(?!)"), text):
             return name
@@ -96,6 +100,8 @@ _STATEMENTS = {name: re.compile(rf"\b(?:{pattern})\b", re.I) for name, pattern i
 
 def evidence_priority(focus: str, text: str, heading: str = "") -> int:
     """Zero means the passage lacks evidence for this document-level question."""
+    if focus == "findings_and_conclusions":
+        return max(evidence_priority("findings", text, heading), evidence_priority("conclusions", text, heading))
     broad = focus in {"overview", "plain"}
     name = "overview" if broad else focus
     if re.match(r"^(?:references|bibliography|contents|acknowledg(?:e)?ments)\b", heading or text, re.I):

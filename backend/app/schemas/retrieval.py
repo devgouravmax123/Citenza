@@ -13,6 +13,7 @@ class RetrievalFilter(BaseModel):
     regulator: Optional[str] = Field(None, description="Regulator authority code")
     domain: Optional[str] = Field(None, description="Regulatory framework domain")
     document_id: Optional[str] = Field(None, description="Filter to a specific circular/document ID")
+    document_ids: frozenset[str] = Field(default_factory=frozenset, description="Restrict results to selected documents")
     start_date: Optional[str] = Field(None, description="Earliest issue_date in YYYY-MM-DD")
     end_date: Optional[str] = Field(None, description="Latest issue_date in YYYY-MM-DD")
     excluded_document_ids: Optional[List[str]] = Field(

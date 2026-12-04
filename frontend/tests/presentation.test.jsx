@@ -294,13 +294,14 @@ import { followUpRequest } from '../src/researchSession';
 import { csvCell, exportFilename } from '../src/researchExports';
 import { pdfBoxInPoints } from '../src/pdfGeometry';
 
-test('contextual follow-ups retain scoped user questions and only a single relevant source', () => {
-  const earlier = { question: 'Explain the scope '.repeat(35), collectionId: 'first', documentId: 'doc' };
-  const followUp = followUpRequest({ query: 'Explain this further.', collection_id: 'first' }, earlier);
+test('contextual follow-ups preserve the chosen files and do not inherit an earlier scope', () => {
+  const earlier = { question: 'Explain the scope '.repeat(35), collectionId: 'first', documentIds: ['a', 'b'] };
+  const followUp = followUpRequest({ query: 'Explain this further.', collection_id: 'first', document_ids: ['b', 'a'] }, earlier);
   assert.match(followUp.query, /Earlier question: Explain the scope/);
-  assert.equal(followUp.document_id, 'doc');
+  assert.deepEqual(followUp.document_ids, ['b', 'a']);
   assert(followUp.query.length < 250);
-  assert.equal(followUpRequest({ query: 'Compare it with the previous report.', collection_id: 'first' }, earlier).document_id, undefined);
+  const whole = { query: 'Explain this further.', collection_id: 'first' };
+  assert.deepEqual(followUpRequest(whole, earlier), whole);
   assert.deepEqual(followUpRequest({ query: 'Explain this further.', collection_id: 'second' }, earlier),
     { query: 'Explain this further.', collection_id: 'second' });
 });
